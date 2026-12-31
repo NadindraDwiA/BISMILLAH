@@ -34,11 +34,16 @@ PC sendiri berbasis Python + PySide6 + PyAV.
 ## Pertama kali menjalankan
 
 1. Buka folder `tools\phone-cast`.
-2. Jalankan `run.bat` (klik dua kali atau dari Command Prompt).
-   - Jika `.venv` belum ada, skrip akan membuat virtualenv dan memasang
-     dependensi dari `requirements-dev.txt` (butuh internet pada run pertama).
-   - Setelah itu skrip menjalankan `.venv\Scripts\python -m phonecast`.
-3. Alternatif manual:
+2. Jalankan `run.bat` sekali untuk menyiapkan `.venv` dan dependensi
+   (jendela terminal hanya muncul sebentar; butuh internet pada run pertama).
+   Setelah siap, PhoneCast langsung terbuka tanpa terminal.
+3. **Menjalankan seperti aplikasi biasa (tanpa terminal):** klik dua kali
+   `PhoneCast.vbs`. File ini menjalankan PhoneCast lewat `pythonw.exe` tanpa
+   jendela terminal. Ingin ikon di Desktop? Klik dua kali
+   `Buat-Pintasan-Desktop.vbs` sekali, lalu jalankan ikon **PhoneCast** di
+   Desktop. (Jika `.venv` belum ada, `PhoneCast.vbs` otomatis menjalankan
+   `run.bat` untuk setup terlebih dahulu.)
+4. Alternatif manual (dengan terminal, berguna untuk melihat log):
 
    ```bat
    cd /d tools\phone-cast
@@ -56,7 +61,8 @@ keluar.
 
 1. Sambungkan HP dengan kabel data, buka kunci layar HP, dan setujui dialog
    **Allow USB debugging** di HP.
-2. Jalankan `run.bat`. Jendela utama **PhoneCast** muncul.
+2. Jalankan `PhoneCast.vbs` (tanpa terminal) atau `run.bat`. Jendela utama
+   **PhoneCast** muncul.
 3. Pilih perangkat di dropdown (format `Model (serial)`). Klik **Muat ulang**
    jika HP baru dicolokkan. Label status di sampingnya menunjukkan
    `Terhubung`, `Unauthorized`, atau `Tidak ada perangkat`.
