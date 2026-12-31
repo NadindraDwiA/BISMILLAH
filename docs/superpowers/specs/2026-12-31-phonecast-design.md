@@ -138,6 +138,13 @@ Alur koneksi:
    hitam, judul jendela tetap.
 8. Audio: Opus → `av.AudioResampler` ke s16 48 kHz stereo → `QAudioSink`
    dengan buffer ±120 ms ke perangkat output default.
+   - `audio_source=output` (REMOTE_SUBMIX) mengambil seluruh output audio HP
+     dan mematikan suara di speaker HP selama capture; audio hanya terdengar
+     di PC. Ini perilaku yang diinginkan untuk streaming.
+   - Android 11: layar HP harus sudah terbuka saat sesi dimulai (batasan
+     scrcpy); Android 12+ tidak bermasalah.
+   - Jika HP tidak punya encoder Opus (`Failed to initialize audio/opus`),
+     sesi Layar otomatis dicoba ulang dengan `audio_codec=aac`.
 9. Dua sesi bisa berjalan bersamaan karena `scid` berbeda; masing-masing
    punya socket dan jendela preview sendiri. Ganti lensa/resolusi kamera hanya
    me-restart sesi Kamera; sesi Layar tidak terganggu.
@@ -154,7 +161,7 @@ Alur koneksi:
 │                                                               │
 │ [✓] Kamera                                                    │
 │     Lensa [Belakang ▾]  Resolusi [1080p ▾]  FPS [30 ▾]        │
-│     Bitrate [8 Mbps ▾]                                        │
+│     Rotasi [0° ▾]  Bitrate [8 Mbps ▾]                         │
 │                                                               │
 │ [ Mulai ]  [ Berhenti ]        Status: Menunggu               │
 └───────────────────────────────────────────────────────────────┘
@@ -162,7 +169,9 @@ Alur koneksi:
 
 Setting default (rekomendasi):
 - Layar: 1080p, 60 fps, 16 Mbps, audio internal aktif.
-- Kamera: lensa belakang, 1080p, 30 fps, 8 Mbps.
+- Kamera: lensa belakang, 1080p, 30 fps, 8 Mbps, rotasi 0° (landscape,
+  standar webcam; orientasi sensor kamera berbeda-beda per HP sehingga
+  rotasi 0/90/180/270 diterapkan di sisi PC tanpa restart sesi).
 - Pilihan layar: 720p / 1080p / 1440p / Asli; fps 30 / 60;
   bitrate 8 / 12 / 16 / 20 Mbps.
 - Pilihan kamera: Auto / 720p / 1080p / 1440p; fps 30 / 60; bitrate 4 / 8 / 12 Mbps.
@@ -263,7 +272,82 @@ tools/phone-cast/
   hangat / baterai lebih cepat habis selama streaming panjang. Opsi mematikan
   layar HP masuk fase berikutnya.
 
-## 8. Fase berikutnya (di luar v1)
+## 8. Faktor eksternal yang memengaruhi jalan-tidaknya tool
+
+### 8.1 Lingkungan yang sudah diverifikasi
+
+- Windows 11 Home build 26300 → Window Graphics Capture, Application Audio
+  Capture, dan OBS Studio 33.0.3 tersedia.
+- Python 3.14.2 64-bit; wheel PySide6 6.12.1 (`cp310-abi3`) dan PyAV 19.1.0
+  (`cp312-abi3`) tersedia untuk Windows → aman di Python 3.14 (tidak perlu
+  turun versi).
+- `adb` 1.0.41 ada di `%LOCALAPPDATA%\Android\Sdk\platform-tools`.
+- `scrcpy-server` v5.2 resmi (717 KB) tersedia di GitHub; saat di-vendor,
+  SHA256 dicocokkan dengan `SHA256SUMS.txt` rilis.
+
+### 8.2 HP (paling menentukan)
+
+- **Versi Android**: layar API ≥ 21; audio internal API ≥ 30 (Android 11
+  wajib layar terbuka saat mulai; Android ≤ 10 tidak bisa); kamera API ≥ 31.
+  Tool membaca `ro.build.version.sdk` dan menonaktifkan opsi yang tidak
+  didukung dengan alasan.
+- **USB debugging & izin**: popup "Allow USB debugging" harus disetujui;
+  status `unauthorized` ditampilkan jelas. Kabel harus kabel data (bukan
+  charge-only), sebaiknya langsung ke port laptop (bukan hub).
+- **Driver USB Windows**: Pixel memakai Google USB Driver; Samsung/Xiaomi/
+  Oppo dll. driver OEM masing-masing. Jika `adb devices` kosong, tool
+  menampilkan panduan singkat.
+- **Konten terproteksi**: aplikasi dengan `FLAG_SECURE` (mobile banking,
+  DRM/Netflix) tampil hitam di capture layar — batasan Android, bukan bug.
+  Audio dari konten tertentu juga bisa senyap.
+- **Audio internal mematikan speaker HP**: karena `audio_source=output`
+  memakai REMOTE_SUBMIX, suara hanya keluar di PC selama capture. Itu
+  perilaku yang diinginkan untuk streaming; jika HP harus tetap bersuara,
+  opsi `playback` (Android 13+, app bisa opt-out) dipertimbangkan di fase
+  berikutnya.
+- **Kamera**: gagal jika kamera sedang dipakai app lain; sebagian HP hanya
+  mengizinkan satu stream kamera; ukuran/fps yang dideklarasikan belum tentu
+  didukung → error jelas + saran Auto/resolusi lebih rendah; orientasi
+  sensor umumnya landscape dan berbeda antar HP → kontrol Rotasi; kamera
+  depan punya FOV/resolusi berbeda; panggilan masuk bisa merebut kamera.
+- **Dua encoder bersamaan**: layar 1080p60 + kamera 1080p30 bisa ditolak atau
+  drop frame di SoC lama/HP panas. Fallback: mulai satu sumber dulu atau
+  turunkan fps/resolusi. Streaming lama dengan layar menyala membuat HP
+  hangat dan pengisian dari laptop bisa lambat.
+- **Layar terkunci**: buka kunci HP sebelum mulai; `stay_awake=true` mencegah
+  HP tidur selama terhubung USB.
+
+### 8.3 PC Windows
+
+- **OBS**: Window Capture pastikan **Client Area** aktif agar title bar tidak
+  ikut; jika hasil hitam, ganti Capture Method (Windows 10 1903+ / BitBlt).
+  Audio bisa diambil lewat Application Audio Capture (target `python.exe`)
+  atau opsi Capture Audio di Window Capture (OBS 30.1+); jika tidak
+  terdeteksi, fallback VB-Cable.
+- **Perangkat audio default**: `QAudioSink` mengikuti output default
+  (speaker/headset/Bluetooth); OBS tetap bisa menangkap lewat Application
+  Audio Capture. Hindari mengganti perangkat audio saat stream berjalan.
+- **adb**: pakai satu versi adb (SDK). Jika Android Studio/alat lain
+  me-restart atau mengganti versi adb server, sesi bisa putus → tool
+  menampilkan error dan tombol Coba lagi. Matikan USB selective suspend /
+  power saving port USB dan cegah PC tidur saat streaming.
+- **Firewall/VPN/antivirus**: koneksi hanya localhost (`adb reverse`), umumnya
+  tidak memicu firewall; antivirus memindai adb/python adalah hal wajar.
+- **Beban PC**: target CPU ≤ ~20% dan RAM ≤ ~300 MB (decode software di
+  i7-9750H). Jika ternyata kurang, decode hardware D3D11VA jadi opsi
+  berikutnya.
+
+### 8.4 Distribusi dan lisensi (jika nanti dibagikan)
+
+- v1 dijalankan dari source: venv + `run.bat`; instalasi pertama butuh
+  internet (requirements dipin).
+- Membungkus jadi `.exe` (PyInstaller) membuat ukuran besar, rawan false
+  positive antivirus/SmartScreen, butuh VC runtime dan code signing.
+- Lisensi: scrcpy Apache-2.0 (sertakan lisensi/NOTICE), PySide6 LGPLv3
+  (pemakaian dinamis), PyAV/FFmpeg LGPL. Pemakaian pribadi aman.
+
+## 9. Fase berikutnya (di luar v1)
 
 Virtual camera system-wide, Wi-Fi, kontrol HP dari PC, rekam in-app,
-komposisi PiP dalam satu jendela, audio mic.
+komposisi PiP dalam satu jendela, audio mic, opsi audio `playback`
+(HP tetap bersuara), `hwdec` D3D11VA.
