@@ -45,7 +45,8 @@ class CameraSettings:
     resolution: str = "1080p"   # keys of CAMERA_RESOLUTIONS
     fps: int = 30
     bitrate_mbps: int = 8
-    rotation: int = 0           # 0 | 90 | 180 | 270
+    rotation: int = 0           # manual rotation 0 | 90 | 180 | 270
+    auto_rotation: bool = True  # follow camera sensor + display orientation
 
 
 @dataclass
@@ -108,6 +109,9 @@ def _validate_camera(raw: object) -> CameraSettings:
         raw.get("bitrate_mbps"), CAMERA_BITRATE_OPTIONS, defaults.bitrate_mbps
     )
     rotation = _int_choice(raw.get("rotation"), CAMERA_ROTATION_OPTIONS, defaults.rotation)
+    auto_rotation = raw.get("auto_rotation")
+    if not isinstance(auto_rotation, bool):
+        auto_rotation = defaults.auto_rotation
 
     return CameraSettings(
         facing=facing,
@@ -115,6 +119,7 @@ def _validate_camera(raw: object) -> CameraSettings:
         fps=fps,
         bitrate_mbps=bitrate_mbps,
         rotation=rotation,
+        auto_rotation=auto_rotation,
     )
 
 

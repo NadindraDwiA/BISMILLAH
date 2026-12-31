@@ -279,6 +279,62 @@ def test_device_switch_gating_and_settings_reload(tmp_path):
         h.close()
 
 
+def test_camera_auto_rotation_follows_device_orientation(tmp_path, monkeypatch):
+    _get_app()
+    import phonecast.ui.main_window as mw
+
+    monkeypatch.setattr(mw, "_ROTATION_POLL_INTERVAL_S", 0.03)
+
+    class RotatingAdb(FakeAdb):
+        def __init__(self, *args, **kwargs):
+            super().__init__(*args, **kwargs)
+            self.display_rotation = 0
+            self.sensor = {"back": 90, "front": 270}
+
+        def display_rotation_deg(self, serial):
+            return self.display_rotation
+
+        def camera_sensor_orientation(self, serial, facing):
+            return self.sensor.get(facing)
+
+    adb = RotatingAdb([Device("A", "device", "Phone A")], {"A": 36})
+    h = WindowHarness(tmp_path, adb)
+    try:
+        assert h.wait_ready("A")
+        h.window.camera_check.setChecked(True)
+        assert _pump_until(
+            lambda: len(h.sessions_for(SourceKind.CAMERA)) == 1
+            and SourceKind.CAMERA in h.window._previews
+        )
+        preview = h.window._previews[SourceKind.CAMERA]
+        # Portrait upright back camera (sensor 90, display 0) -> rotate 90.
+        assert _pump_until(lambda: preview._rotation == 90, 2.0)
+
+        # Phone rotated to landscape (display rotation 90) -> effective 0.
+        adb.display_rotation = 90
+        assert _pump_until(lambda: preview._rotation == 0, 2.0)
+
+        # Front camera sensor 270 with display 0 -> rotate 270.
+        adb.display_rotation = 0
+        front_index = h.window.camera_facing_combo.findData("front")
+        h.window.camera_facing_combo.setCurrentIndex(front_index)
+        assert _pump_until(lambda: len(h.sessions_for(SourceKind.CAMERA)) == 2)
+        assert _pump_until(
+            lambda: SourceKind.CAMERA in h.window._previews
+            and h.window._previews[SourceKind.CAMERA]._rotation == 270,
+            2.0,
+        )
+
+        # Manual rotation overrides the automatic orientation.
+        preview = h.window._previews[SourceKind.CAMERA]
+        manual_index = h.window.camera_rotation_combo.findData(180)
+        h.window.camera_rotation_combo.setCurrentIndex(manual_index)
+        assert _pump_until(lambda: preview._rotation == 180, 1.0)
+        assert h.window._camera_settings().auto_rotation is False
+    finally:
+        h.close()
+
+
 def test_choose_adb_path_button_persists_and_notes_restart(tmp_path, monkeypatch):
     _get_app()
     import phonecast.ui.main_window as mw

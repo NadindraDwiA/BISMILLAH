@@ -66,7 +66,11 @@ keluar.
      **Audio internal** bila ingin suara HP ikut tertangkap.
    - **Kamera**: centang **Aktifkan kamera**, pilih Lensa (`Belakang`/`Depan`),
      Resolusi (`Auto`, `720p`, `1080p`, `1440p`), FPS (`30`, `60`), Rotasi
-     (`0°`/`90°`/`180°`/`270°`), dan Bitrate (`4`/`8`/`12 Mbps`).
+     (`Otomatis`/`0°`/`90°`/`180°`/`270°`), dan Bitrate (`4`/`8`/`12 Mbps`).
+     Mode **Otomatis** (default) memutar gambar sesuai orientasi sensor kamera
+     dan rotasi layar HP sehingga gambar tegak saat HP dipegang portrait,
+     serta mengikuti saat HP diputar ke landscape (auto-rotate HP perlu aktif
+     untuk perubahan landscape otomatis).
 5. Mencentang kotak sumber langsung memulai sesi; menghapus centang
    menghentikannya. Tombol **Mulai** memulai semua sumber yang dicentang,
    **Berhenti** menghentikan sumber yang sedang berjalan, dan **Coba lagi**
@@ -133,14 +137,18 @@ tanpa audio.
 - Saat sesi **Kamera** berjalan bersamaan dengan Layar, keduanya memakai
   encoder terpisah di HP; pada Xiaomi 14T Pro keduanya berjalan stabil
   (Layar ~52 fps, Kamera ~30 fps).
+- Jendela preview menyesuaikan ukuran dan rasio otomatis saat layar HP
+  berputar portrait ↔ landscape (juga saat rotasi kamera berubah).
 - Layar HP tetap menyala selama sesi layar berjalan (`stay_awake=true`); HP
   menjadi lebih hangat / baterai lebih cepat habis saat streaming lama.
 - Konten dengan `FLAG_SECURE` (mis. aplikasi banking, DRM/Netflix) tampil
   **hitam** di capture layar — batasan Android, bukan bug. Audio dari konten
   tertentu juga bisa senyap.
 - Mengganti lensa, resolusi, fps, atau bitrate kamera saat aktif akan
-  me-restart sesi kamera ±1–2 detik; sesi layar tidak terganggu. Rotasi tidak
-  me-restart sesi.
+  me-restart sesi kamera ±1–2 detik; sesi layar tidak terganggu. Rotasi
+  (Otomatis maupun manual) tidak me-restart sesi. Jika auto-rotate HP mati,
+  mode Otomatis memakai orientasi portrait HP (kamera tegak saat HP berdiri);
+  pilih sudut manual untuk landscape.
 - Di **Android 11**, layar HP harus sudah terbuka saat sesi layar dimulai
   (batasan scrcpy). Android 12+ tidak bermasalah.
 - Kamera gagal jika sedang dipakai aplikasi lain; sebagian HP hanya

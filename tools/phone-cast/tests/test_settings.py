@@ -65,6 +65,25 @@ def test_adb_path_roundtrip_and_tolerant_reads(tmp_path: Path):
     assert store.get_adb_path() == ""
 
 
+def test_camera_auto_rotation_defaults_persists_and_validates(tmp_path: Path):
+    assert CameraSettings().auto_rotation is True
+
+    # Old settings files without auto_rotation get the new automatic default.
+    p = tmp_path / "old.json"
+    p.write_text(json.dumps({"version": 1, "devices": {"X": {"camera": {"rotation": 180}}}}), encoding="utf-8")
+    cam = SettingsStore(p).get("X").camera
+    assert cam.auto_rotation is True and cam.rotation == 180
+
+    store = SettingsStore(tmp_path / "new.json")
+    custom = DeviceSettings(camera=CameraSettings("front", "720p", 30, 8, 270, False))
+    store.save_device("Y", custom)
+    loaded = SettingsStore(tmp_path / "new.json").get("Y").camera
+    assert loaded.auto_rotation is False and loaded.rotation == 270
+
+    p.write_text(json.dumps({"version": 1, "devices": {"X": {"camera": {"auto_rotation": "yes"}}}}), encoding="utf-8")
+    assert SettingsStore(p).get("X").camera.auto_rotation is True
+
+
 def test_failed_write_cleans_up_tmp_file(tmp_path: Path, monkeypatch):
     target = tmp_path / "settings.json"
     store = SettingsStore(target)

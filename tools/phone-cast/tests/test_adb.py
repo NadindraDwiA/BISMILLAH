@@ -93,6 +93,31 @@ def test_run_raises_adb_error_with_stderr():
         adb.list_devices()
 
 
+def test_display_rotation_deg_parses_input_and_falls_back_to_window():
+    run = fake_runner(["Viewport INTERNAL: displayId=0, orientation=1, logicalFrame=[0, 0, 2712, 1220]\n"])
+    adb = AdbClient(Path("C:/fake/adb.exe"), runner=run)
+    assert adb.display_rotation_deg("SER") == 90
+    assert "dumpsys input" in " ".join(run.calls[0])
+
+    run = fake_runner(["", "mCurrentRotation=ROTATION_270\n"])
+    adb = AdbClient(Path("C:/fake/adb.exe"), runner=run)
+    assert adb.display_rotation_deg("SER") == 270
+
+    run = fake_runner(["", ""])
+    adb = AdbClient(Path("C:/fake/adb.exe"), runner=run)
+    assert adb.display_rotation_deg("SER") is None
+
+
+def test_camera_sensor_orientation_parses_facing_pairs():
+    out = "Facing: Back\nOrientation: 90\nFacing: Front\nOrientation: 270\nFacing: Back\nOrientation: 90\n"
+    run = fake_runner([out, out, ""])
+    adb = AdbClient(Path("C:/fake/adb.exe"), runner=run)
+    assert adb.camera_sensor_orientation("SER", "back") == 90
+    assert adb.camera_sensor_orientation("SER", "front") == 270
+    assert adb.camera_sensor_orientation("SER", "external") is None
+    assert "dumpsys media.camera" in " ".join(run.calls[0])
+
+
 def test_find_adb_configured_env_and_fallback(tmp_path: Path, monkeypatch):
     for name in ("ADB", "ANDROID_HOME", "ANDROID_SDK_ROOT", "LOCALAPPDATA", "PATH"):
         monkeypatch.delenv(name, raising=False)

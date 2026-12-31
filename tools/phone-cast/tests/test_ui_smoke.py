@@ -31,6 +31,46 @@ def test_preview_window_set_frame_and_rotation() -> None:
     window.close()
 
 
+def test_preview_window_refits_when_orientation_changes() -> None:
+    _get_app()
+    window = PreviewWindow()
+    window.resize(400, 900)
+    portrait = VideoFrame(862, 1920, bytes(862 * 1920 * 3))
+    landscape = VideoFrame(1920, 862, bytes(1920 * 862 * 3))
+
+    window.set_frame(portrait)
+    assert window.height() > window.width()
+    assert abs(window.width() / window.height() - 862 / 1920) < 0.05
+    portrait_width = window.width()
+
+    window.set_frame(landscape)
+    assert window.width() > window.height()
+    assert abs(window.width() / window.height() - 1920 / 862) < 0.05
+    assert window.width() > portrait_width
+
+    window.set_frame(portrait)
+    assert window.height() > window.width()
+    assert abs(window.width() / window.height() - 862 / 1920) < 0.05
+    window.close()
+
+
+def test_preview_window_refits_when_rotation_changes() -> None:
+    _get_app()
+    window = PreviewWindow()
+    window.resize(600, 340)
+    window.set_frame(VideoFrame(1920, 1080, bytes(1920 * 1080 * 3)))
+    assert window.width() > window.height()
+
+    window.set_rotation(90)
+    assert window.height() > window.width()
+    assert abs(window.width() / window.height() - 1080 / 1920) < 0.05
+
+    window.set_rotation(0)
+    assert window.width() > window.height()
+    assert abs(window.width() / window.height() - 1920 / 1080) < 0.05
+    window.close()
+
+
 def test_preview_window_clamps_portrait_frame_to_screen() -> None:
     _get_app()
     width, height = PreviewWindow._fit_size(862, 1920, 480, 1920 * 0.85, 1080 * 0.85)

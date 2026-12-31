@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import re
 import secrets
 import shutil
 import subprocess
@@ -135,6 +136,67 @@ class AdbClient:
             return int(raw)
         except ValueError as exc:
             raise AdbError(f"invalid SDK version: {raw!r}") from exc
+
+    def _shell_raw(
+        self, serial: str, command: str, timeout: float = 10.0
+    ) -> str | None:
+        try:
+            result = self._runner(
+                [str(self._adb_path), "-s", serial, "shell", command],
+                timeout=timeout,
+            )
+        except Exception:
+            return None
+        output = (result.stdout or "").strip()
+        if result.returncode != 0:
+            return output or None
+        return output
+
+    def display_rotation_deg(self, serial: str) -> int | None:
+        """Return the current display rotation in degrees (0/90/180/270)."""
+        output = self._shell_raw(serial, "dumpsys input | grep -m1 Viewport")
+        if output:
+            match = re.search(r"orientation=(\d+)", output)
+            if match:
+                value = int(match.group(1))
+                if value in (0, 1, 2, 3):
+                    return value * 90
+        output = self._shell_raw(
+            serial, "dumpsys window displays | grep -m1 mCurrentRotation"
+        )
+        if output:
+            match = re.search(r"ROTATION_(\d+)", output)
+            if match:
+                value = int(match.group(1))
+                if value in (0, 90, 180, 270):
+                    return value
+        return None
+
+    def camera_sensor_orientation(self, serial: str, facing: str) -> int | None:
+        """Return the sensor orientation (degrees) of the first camera with facing."""
+        target = {"back": "back", "front": "front"}.get(facing)
+        if target is None:
+            return None
+        output = self._shell_raw(
+            serial,
+            "dumpsys media.camera | grep -E 'Facing:|Orientation:' | head -40",
+        )
+        if not output:
+            return None
+        current_facing: str | None = None
+        for line in output.splitlines():
+            stripped = line.strip()
+            if stripped.startswith("Facing:"):
+                current_facing = stripped.split(":", 1)[1].strip().lower()
+            elif stripped.startswith("Orientation:") and current_facing is not None:
+                try:
+                    value = int(stripped.split(":", 1)[1].strip())
+                except ValueError:
+                    current_facing = None
+                    continue
+                if current_facing == target and value in (0, 90, 180, 270):
+                    return value
+        return None
 
     def ensure_server(self, serial: str, local_jar: Path, device_path: str) -> None:
         local_jar = Path(local_jar)

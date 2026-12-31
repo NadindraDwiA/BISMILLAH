@@ -23,7 +23,7 @@ class PreviewWindow(QWidget):
         self._rotation = int(rotation) % 360
         self._source_image: QImage | None = None
         self._image: QImage | None = None
-        self._sized_to_frame = False
+        self._aspect: float | None = None
         self.setMinimumSize(320, 240)
         self.setAttribute(Qt.WidgetAttribute.WA_OpaquePaintEvent, True)
 
@@ -41,12 +41,12 @@ class PreviewWindow(QWidget):
             return
         self._source_image = image
         self._apply_rotation()
-        if not self._sized_to_frame:
-            self._sized_to_frame = True
-            self._fit_to_aspect(self._image.width(), self._image.height())
 
     def set_rotation(self, deg: int) -> None:
-        self._rotation = int(deg) % 360
+        new_rotation = int(deg) % 360
+        if new_rotation == self._rotation:
+            return
+        self._rotation = new_rotation
         self._apply_rotation()
 
     def _apply_rotation(self) -> None:
@@ -57,7 +57,20 @@ class PreviewWindow(QWidget):
             self._image = source.transformed(QTransform().rotate(self._rotation))
         else:
             self._image = source
+        self._maybe_refit()
         self.update()
+
+    def _maybe_refit(self) -> None:
+        image = self._image
+        if image is None or image.isNull() or image.height() <= 0:
+            return
+        aspect = image.width() / image.height()
+        if self._aspect is None:
+            self._aspect = aspect
+            self._fit_to_aspect(image.width(), image.height(), long_side_basis=False)
+        elif abs(aspect - self._aspect) >= 0.01:
+            self._aspect = aspect
+            self._fit_to_aspect(image.width(), image.height(), long_side_basis=True)
 
     def _available_limits(self) -> tuple[int, int]:
         screen = self.screen() or QApplication.primaryScreen()
@@ -78,12 +91,29 @@ class PreviewWindow(QWidget):
         current_width: int,
         usable_width: int = 0,
         usable_height: int = 0,
+        current_height: int = 0,
+        long_side_basis: bool = False,
     ) -> tuple[int, int]:
-        target_width = max(current_width, 320)
-        target_height = round(target_width * frame_height / frame_width)
+        if long_side_basis:
+            basis = max(current_width, current_height, 1)
+            if frame_width >= frame_height:
+                target_width = max(basis, 320)
+                target_height = round(target_width * frame_height / frame_width)
+            else:
+                target_height = max(basis, 240)
+                target_width = round(target_height * frame_width / frame_height)
+                if target_width < 320:
+                    target_width = 320
+                    target_height = round(target_width * frame_height / frame_width)
+        else:
+            target_width = max(current_width, 320)
+            target_height = round(target_width * frame_height / frame_width)
         if target_height < 240:
             target_height = 240
             target_width = round(target_height * frame_width / frame_height)
+        if target_width < 320:
+            target_width = 320
+            target_height = round(target_width * frame_height / frame_width)
         if usable_width > 0 and usable_height > 0:
             scale = min(usable_width / target_width, usable_height / target_height)
             if scale < 1.0:
@@ -91,7 +121,9 @@ class PreviewWindow(QWidget):
                 target_height = max(1, round(target_height * scale))
         return target_width, target_height
 
-    def _fit_to_aspect(self, width: int, height: int) -> None:
+    def _fit_to_aspect(
+        self, width: int, height: int, *, long_side_basis: bool = False
+    ) -> None:
         if width <= 0 or height <= 0:
             return
         current_width = max(self.width(), 1)
@@ -100,7 +132,13 @@ class PreviewWindow(QWidget):
             return
         usable_width, usable_height = self._available_limits()
         target_width, target_height = self._fit_size(
-            width, height, current_width, usable_width, usable_height
+            width,
+            height,
+            current_width,
+            usable_width,
+            usable_height,
+            current_height=current_height,
+            long_side_basis=long_side_basis,
         )
         self.resize(target_width, target_height)
 

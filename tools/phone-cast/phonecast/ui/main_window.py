@@ -57,11 +57,14 @@ _CAMERA_RESOLUTION_CHOICES = (
 )
 _CAMERA_FPS_CHOICES = (("30", 30), ("60", 60))
 _CAMERA_ROTATION_CHOICES = (
+    ("Otomatis", "auto"),
     ("0°", 0),
     ("90°", 90),
     ("180°", 180),
     ("270°", 270),
 )
+_DEFAULT_SENSOR_ORIENTATION = {"back": 90, "front": 270}
+_ROTATION_POLL_INTERVAL_S = 1.0
 _CAMERA_BITRATE_CHOICES = (
     ("4 Mbps", 4),
     ("8 Mbps", 8),
@@ -172,6 +175,7 @@ class MainWindow(QMainWindow):
 
     devices_loaded = Signal(int, object, object)
     device_activated = Signal(int, str)
+    camera_rotation_tick = Signal(int, int)
 
     def __init__(
         self,
@@ -197,6 +201,12 @@ class MainWindow(QMainWindow):
         self._refresh_generation = 0
         self._activation_generation = 0
         self._activation_lock = threading.Lock()
+        self._rotation_generation = 0
+        self._rotation_stop: threading.Event | None = None
+        self._rotation_polling = False
+        self._auto_rotation_deg = 90
+        self._auto_rotation_facing = ""
+        self._sensor_orientation_cache: dict[tuple[str, str], int] = {}
         self._previews: dict[SourceKind, PreviewWindow] = {}
         self._states: dict[SourceKind, SourceState] = {
             SourceKind.DISPLAY: SourceState.STOPPED,
@@ -347,6 +357,7 @@ class MainWindow(QMainWindow):
         bridge.pcm_signal.connect(self._on_pcm, queued)
         self.devices_loaded.connect(self._on_devices_loaded, queued)
         self.device_activated.connect(self._on_device_activated, queued)
+        self.camera_rotation_tick.connect(self._on_camera_rotation_tick, queued)
 
         self.device_combo.currentIndexChanged.connect(self._on_device_index_changed)
         self.refresh_button.clicked.connect(self.refresh_devices)
@@ -409,12 +420,19 @@ class MainWindow(QMainWindow):
         fps = self.camera_fps_combo.currentData()
         rotation = self.camera_rotation_combo.currentData()
         bitrate = self.camera_bitrate_combo.currentData()
+        if rotation == "auto":
+            auto_rotation = True
+            manual_rotation = self._controller.device_settings().camera.rotation
+        else:
+            auto_rotation = False
+            manual_rotation = int(rotation) if rotation is not None else 0
         return CameraSettings(
             facing=str(facing) if facing is not None else "back",
             resolution=str(resolution) if resolution is not None else "1080p",
             fps=int(fps) if fps is not None else 30,
-            rotation=int(rotation) if rotation is not None else 0,
             bitrate_mbps=int(bitrate) if bitrate is not None else 8,
+            rotation=manual_rotation,
+            auto_rotation=auto_rotation,
         )
 
     @staticmethod
@@ -565,6 +583,8 @@ class MainWindow(QMainWindow):
         self._activate_device(serial)
 
     def _activate_device(self, serial: str | None) -> None:
+        self._stop_camera_rotation_poll()
+        self._auto_rotation_facing = ""
         for kind in list(self._previews):
             self._close_preview(kind)
         self._audio_active = False
@@ -635,9 +655,12 @@ class MainWindow(QMainWindow):
                 self.camera_resolution_combo, settings.camera.resolution
             )
             self._set_combo_data(self.camera_fps_combo, settings.camera.fps)
-            self._set_combo_data(
-                self.camera_rotation_combo, settings.camera.rotation
-            )
+            if settings.camera.auto_rotation:
+                self._set_combo_data(self.camera_rotation_combo, "auto")
+            else:
+                self._set_combo_data(
+                    self.camera_rotation_combo, settings.camera.rotation
+                )
             self._set_combo_data(
                 self.camera_bitrate_combo, settings.camera.bitrate_mbps
             )
@@ -732,10 +755,110 @@ class MainWindow(QMainWindow):
         ):
             return
         camera = self._camera_settings()
+        self._controller.update_camera(camera)
+        if camera.auto_rotation:
+            if self._auto_rotation_facing != camera.facing:
+                self._auto_rotation_facing = camera.facing
+                self._auto_rotation_deg = _DEFAULT_SENSOR_ORIENTATION.get(
+                    camera.facing, 90
+                )
+            self._sync_camera_rotation_poll()
+        else:
+            self._stop_camera_rotation_poll()
         preview = self._previews.get(SourceKind.CAMERA)
         if preview is not None:
-            preview.set_rotation(camera.rotation)
-        self._controller.update_camera(camera)
+            preview.set_rotation(self._effective_camera_rotation(camera))
+
+    def _effective_camera_rotation(self, camera: CameraSettings) -> int:
+        if not camera.auto_rotation:
+            return int(camera.rotation) % 360
+        if self._auto_rotation_facing == camera.facing:
+            return int(self._auto_rotation_deg) % 360
+        return _DEFAULT_SENSOR_ORIENTATION.get(camera.facing, 90)
+
+    def _sync_camera_rotation_poll(self) -> None:
+        if self._closing:
+            return
+        camera = self._camera_settings()
+        active = self._states[SourceKind.CAMERA] in _ACTIVE_STATES
+        desired = (
+            active
+            and camera.auto_rotation
+            and self._active_serial is not None
+        )
+        if not desired:
+            self._stop_camera_rotation_poll()
+            return
+        if self._rotation_polling:
+            return
+        self._rotation_generation += 1
+        generation = self._rotation_generation
+        stop = threading.Event()
+        self._rotation_stop = stop
+        self._rotation_polling = True
+        threading.Thread(
+            target=self._camera_rotation_worker,
+            args=(generation, stop, self._active_serial, camera.facing),
+            name="phonecast-camera-rotation",
+            daemon=True,
+        ).start()
+
+    def _stop_camera_rotation_poll(self) -> None:
+        self._rotation_generation += 1
+        self._rotation_polling = False
+        stop = self._rotation_stop
+        self._rotation_stop = None
+        if stop is not None:
+            stop.set()
+
+    def _camera_rotation_worker(
+        self,
+        generation: int,
+        stop: threading.Event,
+        serial: str,
+        facing: str,
+    ) -> None:
+        sensor = self._sensor_orientation_cache.get((serial, facing))
+        if sensor is None:
+            getter = getattr(self._adb, "camera_sensor_orientation", None)
+            if callable(getter):
+                try:
+                    sensor = getter(serial, facing)
+                except Exception:
+                    sensor = None
+            if sensor is None:
+                sensor = _DEFAULT_SENSOR_ORIENTATION.get(facing, 90)
+            self._sensor_orientation_cache[(serial, facing)] = int(sensor)
+        while not stop.is_set():
+            if self._closing or generation != self._rotation_generation:
+                return
+            display: int | None = None
+            getter = getattr(self._adb, "display_rotation_deg", None)
+            if callable(getter):
+                try:
+                    display = getter(serial)
+                except Exception:
+                    display = None
+            rotation = (int(sensor) - int(display or 0)) % 360
+            try:
+                self.camera_rotation_tick.emit(generation, rotation)
+            except RuntimeError:
+                return
+            stop.wait(_ROTATION_POLL_INTERVAL_S)
+
+    def _on_camera_rotation_tick(self, generation: int, rotation: int) -> None:
+        if self._closing or generation != self._rotation_generation:
+            return
+        if self._states[SourceKind.CAMERA] not in _ACTIVE_STATES:
+            return
+        camera = self._camera_settings()
+        if not camera.auto_rotation:
+            return
+        self._auto_rotation_facing = camera.facing
+        self._auto_rotation_deg = int(rotation) % 360
+        preview = self._previews.get(SourceKind.CAMERA)
+        if preview is not None:
+            preview.set_rotation(self._auto_rotation_deg)
 
     # -------------------------------------------------------------- buttons
 
@@ -791,6 +914,15 @@ class MainWindow(QMainWindow):
                 self._audio_active = False
                 self._audio.stop()
                 self._bridge.discard_pcm()
+        if kind == SourceKind.CAMERA:
+            if state in _ACTIVE_STATES:
+                camera = self._camera_settings()
+                preview = self._previews.get(SourceKind.CAMERA)
+                if preview is not None:
+                    preview.set_rotation(self._effective_camera_rotation(camera))
+                self._sync_camera_rotation_poll()
+            else:
+                self._stop_camera_rotation_poll()
         self._update_source_status(kind, state, message)
         self._update_buttons()
 
@@ -837,7 +969,7 @@ class MainWindow(QMainWindow):
         if preview is None:
             rotation = 0
             if kind == SourceKind.CAMERA:
-                rotation = self._camera_settings().rotation
+                rotation = self._effective_camera_rotation(self._camera_settings())
             preview = PreviewWindow(rotation=rotation)
             preview.setWindowTitle(_PREVIEW_TITLES[kind])
             preview.closed.connect(
@@ -850,6 +982,8 @@ class MainWindow(QMainWindow):
         return preview
 
     def _close_preview(self, kind: SourceKind) -> None:
+        if kind == SourceKind.CAMERA:
+            self._stop_camera_rotation_poll()
         preview = self._previews.pop(kind, None)
         if preview is None:
             return
@@ -916,6 +1050,7 @@ class MainWindow(QMainWindow):
 
     def closeEvent(self, event: QCloseEvent) -> None:
         self._closing = True
+        self._stop_camera_rotation_poll()
         self._refresh_generation += 1
         self._activation_generation += 1
         self._audio_active = False
