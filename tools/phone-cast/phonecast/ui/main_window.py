@@ -47,6 +47,9 @@ _SCREEN_BITRATE_CHOICES = (
     ("12 Mbps", 12),
     ("16 Mbps", 16),
     ("20 Mbps", 20),
+    ("24 Mbps", 24),
+    ("32 Mbps", 32),
+    ("48 Mbps", 48),
 )
 _CAMERA_FACING_CHOICES = (("Belakang", "back"), ("Depan", "front"))
 _CAMERA_RESOLUTION_CHOICES = (
@@ -54,6 +57,7 @@ _CAMERA_RESOLUTION_CHOICES = (
     ("720p", "720p"),
     ("1080p", "1080p"),
     ("1440p", "1440p"),
+    ("2160p (4K)", "2160p"),
 )
 _CAMERA_FPS_CHOICES = (("30", 30), ("60", 60))
 _CAMERA_ROTATION_CHOICES = (
@@ -69,6 +73,9 @@ _CAMERA_BITRATE_CHOICES = (
     ("4 Mbps", 4),
     ("8 Mbps", 8),
     ("12 Mbps", 12),
+    ("16 Mbps", 16),
+    ("20 Mbps", 20),
+    ("24 Mbps", 24),
 )
 
 _PREVIEW_TITLES = {
@@ -191,6 +198,7 @@ class MainWindow(QMainWindow):
         self._store = store
         self._bridge = bridge if bridge is not None else ControllerBridge(self)
         self._active_serial: str | None = None
+        self._native_preview = bool(self._store.get_preview_native())
         self._devices: list[Any] = []
         self._device_error = ""
         self._updating_ui = False
@@ -340,9 +348,16 @@ class MainWindow(QMainWindow):
         self.stop_button = QPushButton("Berhenti", central)
         self.retry_button = QPushButton("Coba lagi", central)
         self.retry_button.setVisible(False)
+        self.native_preview_check = QCheckBox("Preview 1:1 (kualitas OBS)", central)
+        self.native_preview_check.setChecked(self._native_preview)
+        self.native_preview_check.setToolTip(
+            "Jendela preview memakai ukuran piksel asli video (lebih tajam "
+            "untuk OBS Window Capture; jendela bisa lebih besar dari layar)."
+        )
         actions.addWidget(self.start_button)
         actions.addWidget(self.stop_button)
         actions.addWidget(self.retry_button)
+        actions.addWidget(self.native_preview_check)
         actions.addStretch(1)
         root.addLayout(actions)
         root.addStretch(1)
@@ -382,6 +397,7 @@ class MainWindow(QMainWindow):
         self.start_button.clicked.connect(self._on_start_clicked)
         self.stop_button.clicked.connect(self._on_stop_clicked)
         self.retry_button.clicked.connect(self._on_retry_clicked)
+        self.native_preview_check.toggled.connect(self._on_native_preview_toggled)
 
     # ------------------------------------------------------------- helpers
 
@@ -894,6 +910,14 @@ class MainWindow(QMainWindow):
         if preview is not None:
             preview.set_rotation(self._auto_rotation_deg)
 
+    def _on_native_preview_toggled(self, checked: bool) -> None:
+        enabled = bool(checked)
+        self._native_preview = enabled
+        if not self._closing:
+            self._store.set_preview_native(enabled)
+            for preview in self._previews.values():
+                preview.set_native_size(enabled)
+
     # -------------------------------------------------------------- buttons
 
     def _on_start_clicked(self, *_args: object) -> None:
@@ -1004,7 +1028,9 @@ class MainWindow(QMainWindow):
             rotation = 0
             if kind == SourceKind.CAMERA:
                 rotation = self._effective_camera_rotation(self._camera_settings())
-            preview = PreviewWindow(rotation=rotation)
+            preview = PreviewWindow(
+                rotation=rotation, native_size=self._native_preview
+            )
             preview.setWindowTitle(_PREVIEW_TITLES[kind])
             preview.closed.connect(
                 lambda k=kind: self._on_preview_window_closed(k)

@@ -54,6 +54,25 @@ def test_preview_window_refits_when_orientation_changes() -> None:
     window.close()
 
 
+def test_preview_window_native_1to1_matches_frame_pixels() -> None:
+    _get_app()
+    window = PreviewWindow(native_size=True)
+    window.set_frame(VideoFrame(862, 1920, bytes(862 * 1920 * 3)))
+    assert (window.width(), window.height()) == (862, 1920)
+    window.set_frame(VideoFrame(1920, 862, bytes(1920 * 862 * 3)))
+    assert (window.width(), window.height()) == (1920, 862)
+
+    window.set_frame(VideoFrame(1920, 1080, bytes(1920 * 1080 * 3)))
+    assert (window.width(), window.height()) == (1920, 1080)
+    window.set_rotation(90)
+    assert (window.width(), window.height()) == (1080, 1920)
+
+    # Switching back to fit-to-screen mode releases the fixed 1:1 size.
+    window.set_native_size(False)
+    assert window.minimumWidth() == 320 and window.maximumWidth() > 2000
+    window.close()
+
+
 def test_preview_window_refits_when_rotation_changes() -> None:
     _get_app()
     window = PreviewWindow()

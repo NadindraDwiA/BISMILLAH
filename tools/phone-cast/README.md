@@ -111,6 +111,24 @@ Gunakan OBS Studio (mis. versi 30.1+ / 33.x) di PC yang sama.
 5. Ulangi untuk sumber kedua dengan Window Capture terpisah bila ingin layar
    dan kamera tampil bersamaan.
 
+### Kualitas gambar (resolusi)
+
+OBS Window Capture mengambil gambar sebesar **ukuran jendela preview dalam
+piksel**. Karena itu, opsi **Preview 1:1 (kualitas OBS)** (default aktif)
+membuat jendela preview berukuran piksel asli video (mis. kamera 1920×1080
+atau layar 862×1920) dan ukurannya dikunci agar tidak ter-downscale; jendela
+bisa lebih besar dari layar — gunakan **Windows Graphics Capture** (default
+OBS 33) dan **Client Area** agar seluruh area tetap tertangkap, dan jangan
+minimize jendela preview. Matikan centang tersebut jika ingin jendela
+menyesuaikan layar (kualitas OBS akan mengikuti ukuran jendela).
+
+Untuk hasil terbaik di OBS:
+- **Layar**: pilih Resolusi `Asli` (atau `1440p`) dan Bitrate `24–32 Mbps`
+  (sampai `48 Mbps` bila USB stabil).
+- **Kamera**: pilih Resolusi `1080p`, `1440p`, atau `2160p (4K)` sesuai
+  dukungan HP, dan Bitrate `16–24 Mbps`. Jika resolusi tidak didukung kamera,
+  PhoneCast menampilkan error — pilih `Auto` atau resolusi lebih rendah.
+
 ### Audio
 
 Pilih salah satu:
@@ -145,7 +163,9 @@ tanpa audio.
   encoder terpisah di HP; pada Xiaomi 14T Pro keduanya berjalan stabil
   (Layar ~52 fps, Kamera ~30 fps).
 - Jendela preview menyesuaikan ukuran dan rasio otomatis saat layar HP
-  berputar portrait ↔ landscape (juga saat rotasi kamera berubah).
+  berputar portrait ↔ landscape (juga saat rotasi kamera berubah). Pada mode
+  **Preview 1:1**, ukuran jendela mengikuti piksel asli frame dan dikunci;
+  matikan centang untuk mode pas-layar yang bisa di-resize bebas.
 - Layar HP tetap menyala selama sesi layar berjalan (`stay_awake=true`); HP
   menjadi lebih hangat / baterai lebih cepat habis saat streaming lama.
 - Konten dengan `FLAG_SECURE` (mis. aplikasi banking, DRM/Netflix) tampil

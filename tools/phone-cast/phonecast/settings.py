@@ -19,13 +19,14 @@ CAMERA_RESOLUTIONS: dict[str, str | None] = {
     "720p": "1280x720",
     "1080p": "1920x1080",
     "1440p": "2560x1440",
+    "2160p": "3840x2160",
 }
 
 SCREEN_FPS_OPTIONS = frozenset({30, 60})
-SCREEN_BITRATE_OPTIONS = frozenset({8, 12, 16, 20})
+SCREEN_BITRATE_OPTIONS = frozenset({8, 12, 16, 20, 24, 32, 48})
 CAMERA_FACING_OPTIONS = frozenset({"back", "front"})
 CAMERA_FPS_OPTIONS = frozenset({30, 60})
-CAMERA_BITRATE_OPTIONS = frozenset({4, 8, 12})
+CAMERA_BITRATE_OPTIONS = frozenset({4, 8, 12, 16, 20, 24})
 CAMERA_ROTATION_OPTIONS = frozenset({0, 90, 180, 270})
 
 _SETTINGS_VERSION = 1
@@ -153,6 +154,18 @@ class SettingsStore:
     def get(self, serial: str) -> DeviceSettings:
         data = self._load_raw()
         return _validate_device(data["devices"].get(serial))
+
+    def get_preview_native(self) -> bool:
+        data = self._load_raw()
+        value = data.get("preview_native")
+        if not isinstance(value, bool):
+            return True
+        return value
+
+    def set_preview_native(self, enabled: bool) -> None:
+        data = self._load_raw()
+        data["preview_native"] = bool(enabled)
+        self._write_raw(data)
 
     def get_adb_path(self) -> str:
         data = self._load_raw()

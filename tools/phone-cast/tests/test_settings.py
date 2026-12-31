@@ -11,7 +11,7 @@ def test_defaults():
     assert ds.screen == ScreenSettings("1080p", 60, 16, True)
     assert ds.camera == CameraSettings("back", "1080p", 30, 8, 0)
     assert SCREEN_RESOLUTIONS == {"720p": 1280, "1080p": 1920, "1440p": 2560, "asli": 0}
-    assert CAMERA_RESOLUTIONS == {"auto": None, "720p": "1280x720", "1080p": "1920x1080", "1440p": "2560x1440"}
+    assert CAMERA_RESOLUTIONS == {"auto": None, "720p": "1280x720", "1080p": "1920x1080", "1440p": "2560x1440", "2160p": "3840x2160"}
 
 def test_roundtrip_per_device(tmp_path: Path):
     store = SettingsStore(tmp_path / "settings.json")
@@ -82,6 +82,22 @@ def test_camera_auto_rotation_defaults_persists_and_validates(tmp_path: Path):
 
     p.write_text(json.dumps({"version": 1, "devices": {"X": {"camera": {"auto_rotation": "yes"}}}}), encoding="utf-8")
     assert SettingsStore(p).get("X").camera.auto_rotation is True
+
+
+def test_preview_native_setting_and_higher_quality_options(tmp_path: Path):
+    store = SettingsStore(tmp_path / "s.json")
+    assert store.get_preview_native() is True
+    store.set_preview_native(False)
+    assert SettingsStore(tmp_path / "s.json").get_preview_native() is False
+
+    assert "2160p" in CAMERA_RESOLUTIONS
+    assert CAMERA_RESOLUTIONS["2160p"] == "3840x2160"
+    custom = DeviceSettings(
+        screen=ScreenSettings("1440p", 60, 32, True),
+        camera=CameraSettings("back", "2160p", 30, 24, 0, True),
+    )
+    store.save_device("SER", custom)
+    assert SettingsStore(tmp_path / "s.json").get("SER") == custom
 
 
 def test_failed_write_cleans_up_tmp_file(tmp_path: Path, monkeypatch):

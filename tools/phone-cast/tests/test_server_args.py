@@ -40,7 +40,7 @@ def test_camera_auto_and_front_never_have_camera_size():
     assert "rotation=90" not in " ".join(args)
 
 def test_camera_explicit_sizes():
-    for res, size in [("720p", "1280x720"), ("1440p", "2560x1440")]:
+    for res, size in [("720p", "1280x720"), ("1440p", "2560x1440"), ("2160p", "3840x2160")]:
         args = camera_args(CameraSettings(resolution=res))
         assert f"camera_size={size}" in args
         assert not any(a.startswith("max_size=") for a in args)

@@ -18,9 +18,11 @@ class PreviewWindow(QWidget):
 
     closed = Signal()
 
-    def __init__(self, rotation: int = 0) -> None:
+    def __init__(self, rotation: int = 0, native_size: bool = False) -> None:
         super().__init__()
         self._rotation = int(rotation) % 360
+        self._native_size = bool(native_size)
+        self._native_size_done: tuple[int, int] | None = None
         self._source_image: QImage | None = None
         self._image: QImage | None = None
         self._aspect: float | None = None
@@ -60,11 +62,32 @@ class PreviewWindow(QWidget):
         self._maybe_refit()
         self.update()
 
+    def set_native_size(self, enabled: bool) -> None:
+        enabled = bool(enabled)
+        if enabled == self._native_size:
+            return
+        self._native_size = enabled
+        self._native_size_done = None
+        if enabled:
+            self._maybe_refit()
+            return
+        self.setMinimumSize(320, 240)
+        self.setMaximumSize(16777215, 16777215)
+        self._aspect = None
+        self._maybe_refit()
+
     def _maybe_refit(self) -> None:
         image = self._image
         if image is None or image.isNull() or image.height() <= 0:
             return
         aspect = image.width() / image.height()
+        if self._native_size:
+            dims = (image.width(), image.height())
+            if self._native_size_done != dims:
+                self._native_size_done = dims
+                self._aspect = aspect
+                self.setFixedSize(*dims)
+            return
         if self._aspect is None:
             self._aspect = aspect
             self._fit_to_aspect(image.width(), image.height(), long_side_basis=False)
@@ -153,6 +176,9 @@ class PreviewWindow(QWidget):
                 return
             size = self.size()
             if size.width() <= 0 or size.height() <= 0:
+                return
+            if image.width() == size.width() and image.height() == size.height():
+                painter.drawImage(0, 0, image)
                 return
             scaled = image.scaled(
                 size,
