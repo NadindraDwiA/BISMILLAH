@@ -1,7 +1,7 @@
 # PhoneCast — Design Doc
 
 Tanggal: 2026-12-31
-Status: draft (menunggu persetujuan)
+Status: disetujui 2026-12-31 (HP target: Xiaomi 14T Pro, HyperOS 3)
 
 ## 1. Intent dan kenapa
 
