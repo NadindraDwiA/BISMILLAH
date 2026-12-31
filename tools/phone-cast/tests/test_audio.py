@@ -1,0 +1,51 @@
+from phonecast.protocol import MediaPacket
+from phonecast.audio import PcmRingBuffer, AudioDecoder
+
+def test_ring_buffer_fifo_and_read_limit():
+    buf = PcmRingBuffer(max_bytes=16)
+    buf.append(b"aaaa"); buf.append(b"bbbb")
+    assert buf.available == 8
+    assert buf.read(4) == b"aaaa"
+    assert buf.read(100) == b"bbbb"
+    assert buf.available == 0 and buf.read(4) == b""
+
+def test_ring_buffer_overflow_drops_oldest_whole_frames():
+    buf = PcmRingBuffer(max_bytes=12)  # 3 frames of 4 bytes (s16 stereo)
+    buf.append(b"AAAA"); buf.append(b"BBBB")
+    buf.append(b"CCCC"); buf.append(b"DDDD")  # 16 > 12 -> drop AAAA
+    assert buf.available == 12
+    assert buf.read(100) == b"BBBBCCCCDDDD"
+
+def test_ring_buffer_unaligned_append_drops_to_frame_boundary():
+    buf = PcmRingBuffer(max_bytes=10)
+    buf.append(b"123456")  # 6 ok
+    buf.append(b"789012")  # 12 > 10 -> drop 4 bytes -> 8 bytes remain
+    assert buf.available == 8 and buf.read(100) == b"56789012"
+
+def test_ring_buffer_clear():
+    buf = PcmRingBuffer(max_bytes=8); buf.append(b"abcd"); buf.clear()
+    assert buf.available == 0
+
+import numpy as np
+
+class FakeAudioFrame:
+    def __init__(self, data): self._data = data
+    def to_ndarray(self): return self._data
+
+class FakeResampler:
+    def resample(self, frame):
+        return [FakeAudioFrame(np.array([1, 2], dtype=np.int16))]
+
+class FakeAudioCodec:
+    def __init__(self): self.pts = []; self.extradata = b""
+    def decode(self, packet):
+        self.pts.append(packet)
+        return [FakeAudioFrame(np.array([0, 0], dtype=np.int16))]
+
+def test_audio_decoder_forwards_pcm_and_config():
+    out = []
+    dec = AudioDecoder(out.append, codec_factory=lambda name: FakeAudioCodec(),
+                       resampler_factory=lambda: FakeResampler())
+    dec.set_config(MediaPacket(0, False, True, b"OpusHead"))
+    dec.decode(MediaPacket(48, False, False, b"pkt"))
+    assert out == [b"\x01\x00\x02\x00"]
