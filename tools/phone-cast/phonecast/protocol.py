@@ -18,7 +18,7 @@ KNOWN_CODECS = frozenset({"h264", "h265", "av1", "vp8", "vp9", "opus", "aac", "f
 _HEADER_SIZE = 12
 
 
-class ProtocolError(Exception):
+class ProtocolError(ValueError):
     """Raised when the scrcpy stream is malformed or truncated."""
 
 

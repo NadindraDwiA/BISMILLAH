@@ -8,6 +8,9 @@ def media_header(pts=0, size=0, config=False, key=False):
     flags = pts | (1 << 62 if config else 0) | (1 << 61 if key else 0)
     return struct.pack(">QI", flags, size)
 
+def test_protocol_error_is_value_error():
+    assert issubclass(ProtocolError, ValueError)
+
 def test_read_codec_id():
     assert read_codec_id(io.BytesIO(b"h264")) == "h264"
     assert read_codec_id(io.BytesIO(b"opus")) == "opus"
