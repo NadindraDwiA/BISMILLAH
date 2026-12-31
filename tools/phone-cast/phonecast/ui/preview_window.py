@@ -82,11 +82,14 @@ class PreviewWindow(QWidget):
             return
         aspect = image.width() / image.height()
         if self._native_size:
-            dims = (image.width(), image.height())
-            if self._native_size_done != dims:
-                self._native_size_done = dims
+            dpr = max(float(self.devicePixelRatioF()), 0.1)
+            logical = self._native_logical_size(
+                image.width(), image.height(), dpr, self._available_size()
+            )
+            if self._native_size_done != logical:
+                self._native_size_done = logical
                 self._aspect = aspect
-                self.setFixedSize(*dims)
+                self.setFixedSize(*logical)
             return
         if self._aspect is None:
             self._aspect = aspect
@@ -95,16 +98,45 @@ class PreviewWindow(QWidget):
             self._aspect = aspect
             self._fit_to_aspect(image.width(), image.height(), long_side_basis=True)
 
-    def _available_limits(self) -> tuple[int, int]:
+    def _available_size(self) -> tuple[int, int]:
         screen = self.screen() or QApplication.primaryScreen()
         if screen is None:
             return (0, 0)
         geometry = screen.availableGeometry()
         if geometry.width() <= 0 or geometry.height() <= 0:
             return (0, 0)
+        return (geometry.width(), geometry.height())
+
+    def _available_limits(self) -> tuple[int, int]:
+        width, height = self._available_size()
+        if width <= 0 or height <= 0:
+            return (0, 0)
         return (
-            max(1, int(geometry.width() * 0.85)),
-            max(1, int(geometry.height() * 0.85)),
+            max(1, int(width * 0.85)),
+            max(1, int(height * 0.85)),
+        )
+
+    @staticmethod
+    def _native_logical_size(
+        frame_width: int,
+        frame_height: int,
+        dpr: float,
+        available: tuple[int, int],
+    ) -> tuple[int, int]:
+        dpr = max(float(dpr), 0.1)
+        native_width = max(1.0, frame_width / dpr)
+        native_height = max(1.0, frame_height / dpr)
+        available_width, available_height = available
+        if available_width > 0 and available_height > 0:
+            # Leave room for the window title bar and resize borders.
+            max_width = max(1, available_width - 16)
+            max_height = max(1, available_height - 40)
+            scale = min(1.0, max_width / native_width, max_height / native_height)
+        else:
+            scale = 1.0
+        return (
+            max(1, round(native_width * scale)),
+            max(1, round(native_height * scale)),
         )
 
     @staticmethod
@@ -176,6 +208,32 @@ class PreviewWindow(QWidget):
                 return
             size = self.size()
             if size.width() <= 0 or size.height() <= 0:
+                return
+            if self._native_size:
+                dpr = max(float(self.devicePixelRatioF()), 0.1)
+                target_width = max(1, round(size.width() * dpr))
+                target_height = max(1, round(size.height() * dpr))
+                if (
+                    abs(target_width - image.width()) <= 1
+                    and abs(target_height - image.height()) <= 1
+                ):
+                    painter.save()
+                    painter.scale(1.0 / dpr, 1.0 / dpr)
+                    painter.drawImage(0, 0, image)
+                    painter.restore()
+                    return
+                scaled = image.scaled(
+                    target_width,
+                    target_height,
+                    Qt.AspectRatioMode.KeepAspectRatio,
+                    Qt.TransformationMode.SmoothTransformation,
+                )
+                x = (target_width - scaled.width()) // 2
+                y = (target_height - scaled.height()) // 2
+                painter.save()
+                painter.scale(1.0 / dpr, 1.0 / dpr)
+                painter.drawImage(x, y, scaled)
+                painter.restore()
                 return
             if image.width() == size.width() and image.height() == size.height():
                 painter.drawImage(0, 0, image)

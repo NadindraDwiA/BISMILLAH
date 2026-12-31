@@ -54,9 +54,11 @@ def test_preview_window_refits_when_orientation_changes() -> None:
     window.close()
 
 
-def test_preview_window_native_1to1_matches_frame_pixels() -> None:
+def test_preview_window_native_1to1_matches_frame_pixels(monkeypatch) -> None:
     _get_app()
     window = PreviewWindow(native_size=True)
+    # Pretend the screen is big enough for exact 1:1 windows.
+    monkeypatch.setattr(window, "_available_size", lambda: (4000, 4000))
     window.set_frame(VideoFrame(862, 1920, bytes(862 * 1920 * 3)))
     assert (window.width(), window.height()) == (862, 1920)
     window.set_frame(VideoFrame(1920, 862, bytes(1920 * 862 * 3)))
@@ -70,6 +72,25 @@ def test_preview_window_native_1to1_matches_frame_pixels() -> None:
     # Switching back to fit-to-screen mode releases the fixed 1:1 size.
     window.set_native_size(False)
     assert window.minimumWidth() == 320 and window.maximumWidth() > 2000
+    window.close()
+
+
+def test_preview_window_native_respects_dpi_and_screen_limits(monkeypatch) -> None:
+    _get_app()
+    # 125% Windows scaling: logical window is frame pixels / 1.25.
+    assert PreviewWindow._native_logical_size(1920, 1080, 1.25, (4000, 4000)) == (1536, 864)
+    # Frame larger than the available screen is scaled down, never oversized.
+    lw, lh = PreviewWindow._native_logical_size(862, 1920, 1.0, (1536, 864))
+    assert lw <= 1536 - 16 and lh <= 864 - 40
+    assert abs(lw / lh - 862 / 1920) < 0.02
+
+    window = PreviewWindow(native_size=True)
+    window.set_frame(VideoFrame(1920, 1080, bytes(1920 * 1080 * 3)))
+    screen = window.screen() or QApplication.primaryScreen()
+    geometry = screen.availableGeometry()
+    assert window.width() <= geometry.width()
+    assert window.height() <= geometry.height()
+    assert window.minimumSize() == window.maximumSize()
     window.close()
 
 

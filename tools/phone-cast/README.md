@@ -114,13 +114,15 @@ Gunakan OBS Studio (mis. versi 30.1+ / 33.x) di PC yang sama.
 ### Kualitas gambar (resolusi)
 
 OBS Window Capture mengambil gambar sebesar **ukuran jendela preview dalam
-piksel**. Karena itu, opsi **Preview 1:1 (kualitas OBS)** (default aktif)
-membuat jendela preview berukuran piksel asli video (mis. kamera 1920×1080
-atau layar 862×1920) dan ukurannya dikunci agar tidak ter-downscale; jendela
-bisa lebih besar dari layar — gunakan **Windows Graphics Capture** (default
-OBS 33) dan **Client Area** agar seluruh area tetap tertangkap, dan jangan
-minimize jendela preview. Matikan centang tersebut jika ingin jendela
-menyesuaikan layar (kualitas OBS akan mengikuti ukuran jendela).
+piksel**. Opsi **Preview 1:1 (kualitas OBS)** (default aktif) menampilkan
+video pada ukuran piksel asli (memperhitungkan skala DPI Windows, mis. 125%)
+bila muat di layar; jika tidak muat, ukurannya diperkecil otomatis agar selalu
+pas di layar dan dikunci agar tidak ter-downscale manual. Contoh di layar
+1920×1080 dengan skala 125%: kamera 1920×1080 tampil ~1831×1030 piksel fisik,
+layar landscape ~1900×855 piksel fisik. Matikan centang tersebut jika ingin
+jendela bebas di-resize (mode pas-layar). Di OBS gunakan **Windows Graphics
+Capture** (default OBS 33) dan **Client Area**, dan jangan minimize jendela
+preview.
 
 Untuk hasil terbaik di OBS:
 - **Layar**: pilih Resolusi `Asli` (atau `1440p`) dan Bitrate `24–32 Mbps`
@@ -164,8 +166,9 @@ tanpa audio.
   (Layar ~52 fps, Kamera ~30 fps).
 - Jendela preview menyesuaikan ukuran dan rasio otomatis saat layar HP
   berputar portrait ↔ landscape (juga saat rotasi kamera berubah). Pada mode
-  **Preview 1:1**, ukuran jendela mengikuti piksel asli frame dan dikunci;
-  matikan centang untuk mode pas-layar yang bisa di-resize bebas.
+  **Preview 1:1**, ukuran jendela mengikuti piksel asli frame (disesuaikan DPI
+  Windows) dan otomatis diperkecil bila tidak muat layar; matikan centang
+  untuk mode pas-layar yang bisa di-resize bebas.
 - Layar HP tetap menyala selama sesi layar berjalan (`stay_awake=true`); HP
   menjadi lebih hangat / baterai lebih cepat habis saat streaming lama.
 - Konten dengan `FLAG_SECURE` (mis. aplikasi banking, DRM/Netflix) tampil
