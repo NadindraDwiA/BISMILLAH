@@ -75,6 +75,28 @@ def test_preview_window_native_1to1_matches_frame_pixels(monkeypatch) -> None:
     window.close()
 
 
+def test_preview_window_fit_fraction_and_display_mode() -> None:
+    _get_app()
+    window = PreviewWindow(native_size=False, fit_fraction=0.8)
+    window.set_frame(VideoFrame(1920, 1080, bytes(1920 * 1080 * 3)))
+    screen = window.screen() or QApplication.primaryScreen()
+    geometry = screen.availableGeometry()
+    assert window.width() <= int(geometry.width() * 0.8) + 2
+    assert window.height() <= int(geometry.height() * 0.8) + 2
+    assert abs(window.width() / window.height() - 1920 / 1080) < 0.05
+    assert window.maximumWidth() > geometry.width()
+
+    window.set_display_mode(native_size=True, fit_fraction=0.8)
+    assert window.minimumSize() == window.maximumSize()
+    assert window.width() <= geometry.width()
+    assert window.height() <= geometry.height()
+
+    window.set_display_mode(native_size=False, fit_fraction=0.8)
+    assert window.maximumWidth() > geometry.width()
+    assert window.width() <= int(geometry.width() * 0.8) + 2
+    window.close()
+
+
 def test_preview_window_native_respects_dpi_and_screen_limits(monkeypatch) -> None:
     _get_app()
     # 125% Windows scaling: logical window is frame pixels / 1.25.

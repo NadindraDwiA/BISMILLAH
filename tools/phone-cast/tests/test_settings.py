@@ -84,11 +84,13 @@ def test_camera_auto_rotation_defaults_persists_and_validates(tmp_path: Path):
     assert SettingsStore(p).get("X").camera.auto_rotation is True
 
 
-def test_preview_native_setting_and_higher_quality_options(tmp_path: Path):
+def test_preview_size_setting_and_higher_quality_options(tmp_path: Path):
     store = SettingsStore(tmp_path / "s.json")
-    assert store.get_preview_native() is True
-    store.set_preview_native(False)
-    assert SettingsStore(tmp_path / "s.json").get_preview_native() is False
+    assert store.get_preview_size() == "sedang"
+    store.set_preview_size("kecil")
+    assert SettingsStore(tmp_path / "s.json").get_preview_size() == "kecil"
+    store.set_preview_size("ngawur")
+    assert store.get_preview_size() == "sedang"
 
     assert "2160p" in CAMERA_RESOLUTIONS
     assert CAMERA_RESOLUTIONS["2160p"] == "3840x2160"

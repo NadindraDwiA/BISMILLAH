@@ -294,14 +294,14 @@ def test_camera_rotation_formula_back_and_front():
     assert calc(270, "front", None, 90) == 0
 
 
-def test_native_preview_toggle_defaults_on_and_persists(tmp_path):
+def test_preview_size_mode_defaults_persists_and_updates_preview(tmp_path):
     _get_app()
     adb = FakeAdb([Device("A", "device", "Phone A")], {"A": 36})
     h = WindowHarness(tmp_path, adb)
     try:
         assert h.wait_ready("A")
-        assert h.window.native_preview_check.isChecked()
-        assert h.store.get_preview_native() is True
+        assert h.window.preview_size_combo.currentData() == "sedang"
+        assert h.store.get_preview_size() == "sedang"
 
         h.window.screen_check.setChecked(True)
         assert _pump_until(
@@ -311,15 +311,18 @@ def test_native_preview_toggle_defaults_on_and_persists(tmp_path):
         session = h.sessions_for(SourceKind.DISPLAY)[0]
         session.cbs.on_frame(VideoFrame(640, 360, bytes(640 * 360 * 3)))
         preview = h.window._previews[SourceKind.DISPLAY]
-        assert _pump_until(
-            lambda: (preview.width(), preview.height()) == (640, 360), 2.0
-        )
+        assert _pump_until(lambda: preview._image is not None, 2.0)
+        assert preview.maximumWidth() > 640  # resizable fit mode
 
-        h.window.native_preview_check.setChecked(False)
-        assert h.store.get_preview_native() is False
-        assert preview.maximumWidth() > 640 and preview.minimumWidth() == 320
-        preview.resize(400, 300)
-        assert (preview.width(), preview.height()) == (400, 300)
+        native_index = h.window.preview_size_combo.findData("native")
+        h.window.preview_size_combo.setCurrentIndex(native_index)
+        assert h.store.get_preview_size() == "native"
+        assert preview.minimumSize() == preview.maximumSize()
+
+        small_index = h.window.preview_size_combo.findData("kecil")
+        h.window.preview_size_combo.setCurrentIndex(small_index)
+        assert h.store.get_preview_size() == "kecil"
+        assert preview.maximumWidth() > 640
     finally:
         h.close()
 

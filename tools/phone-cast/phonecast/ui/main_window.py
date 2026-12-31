@@ -69,6 +69,13 @@ _CAMERA_ROTATION_CHOICES = (
 )
 _DEFAULT_SENSOR_ORIENTATION = {"back": 90, "front": 270}
 _ROTATION_POLL_INTERVAL_S = 1.0
+_PREVIEW_SIZE_CHOICES = (
+    ("Kecil", "kecil"),
+    ("Sedang", "sedang"),
+    ("Besar", "besar"),
+    ("1:1 (kualitas OBS)", "native"),
+)
+_PREVIEW_SIZE_FRACTIONS = {"kecil": 0.4, "sedang": 0.6, "besar": 0.8}
 _CAMERA_BITRATE_CHOICES = (
     ("4 Mbps", 4),
     ("8 Mbps", 8),
@@ -198,7 +205,7 @@ class MainWindow(QMainWindow):
         self._store = store
         self._bridge = bridge if bridge is not None else ControllerBridge(self)
         self._active_serial: str | None = None
-        self._native_preview = bool(self._store.get_preview_native())
+        self._preview_size = self._store.get_preview_size()
         self._devices: list[Any] = []
         self._device_error = ""
         self._updating_ui = False
@@ -348,16 +355,21 @@ class MainWindow(QMainWindow):
         self.stop_button = QPushButton("Berhenti", central)
         self.retry_button = QPushButton("Coba lagi", central)
         self.retry_button.setVisible(False)
-        self.native_preview_check = QCheckBox("Preview 1:1 (kualitas OBS)", central)
-        self.native_preview_check.setChecked(self._native_preview)
-        self.native_preview_check.setToolTip(
-            "Jendela preview memakai ukuran piksel asli video (lebih tajam "
-            "untuk OBS Window Capture; jendela bisa lebih besar dari layar)."
+        self.preview_size_combo = QComboBox(central)
+        for label, value in _PREVIEW_SIZE_CHOICES:
+            self.preview_size_combo.addItem(label, value)
+        self._set_combo_data(self.preview_size_combo, self._preview_size)
+        self.preview_size_combo.setToolTip(
+            "Ukuran jendela preview. OBS Window Capture mengambil resolusi "
+            "sebesar ukuran jendela: pilih '1:1 (kualitas OBS)' untuk kualitas "
+            "maksimal (otomatis muat layar), atau Kecil/Sedang/Besar agar "
+            "jendela tidak memenuhi layar."
         )
         actions.addWidget(self.start_button)
         actions.addWidget(self.stop_button)
         actions.addWidget(self.retry_button)
-        actions.addWidget(self.native_preview_check)
+        actions.addWidget(QLabel("Ukuran preview", central))
+        actions.addWidget(self.preview_size_combo)
         actions.addStretch(1)
         root.addLayout(actions)
         root.addStretch(1)
@@ -397,7 +409,9 @@ class MainWindow(QMainWindow):
         self.start_button.clicked.connect(self._on_start_clicked)
         self.stop_button.clicked.connect(self._on_stop_clicked)
         self.retry_button.clicked.connect(self._on_retry_clicked)
-        self.native_preview_check.toggled.connect(self._on_native_preview_toggled)
+        self.preview_size_combo.currentIndexChanged.connect(
+            self._on_preview_size_changed
+        )
 
     # ------------------------------------------------------------- helpers
 
@@ -910,13 +924,25 @@ class MainWindow(QMainWindow):
         if preview is not None:
             preview.set_rotation(self._auto_rotation_deg)
 
-    def _on_native_preview_toggled(self, checked: bool) -> None:
-        enabled = bool(checked)
-        self._native_preview = enabled
-        if not self._closing:
-            self._store.set_preview_native(enabled)
-            for preview in self._previews.values():
-                preview.set_native_size(enabled)
+    def _apply_preview_size_mode(self, preview: PreviewWindow) -> None:
+        mode = self._preview_size
+        if mode == "native":
+            preview.set_display_mode(True, 0.85)
+        else:
+            preview.set_display_mode(
+                False, _PREVIEW_SIZE_FRACTIONS.get(mode, 0.6)
+            )
+
+    def _on_preview_size_changed(self, *_args: object) -> None:
+        if self._closing:
+            return
+        mode = self.preview_size_combo.currentData()
+        if not isinstance(mode, str):
+            mode = "sedang"
+        self._preview_size = mode
+        self._store.set_preview_size(mode)
+        for preview in self._previews.values():
+            self._apply_preview_size_mode(preview)
 
     # -------------------------------------------------------------- buttons
 
@@ -1029,7 +1055,9 @@ class MainWindow(QMainWindow):
             if kind == SourceKind.CAMERA:
                 rotation = self._effective_camera_rotation(self._camera_settings())
             preview = PreviewWindow(
-                rotation=rotation, native_size=self._native_preview
+                rotation=rotation,
+                native_size=(self._preview_size == "native"),
+                fit_fraction=_PREVIEW_SIZE_FRACTIONS.get(self._preview_size, 0.6),
             )
             preview.setWindowTitle(_PREVIEW_TITLES[kind])
             preview.closed.connect(

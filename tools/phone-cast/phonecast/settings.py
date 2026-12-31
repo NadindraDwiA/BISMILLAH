@@ -155,16 +155,18 @@ class SettingsStore:
         data = self._load_raw()
         return _validate_device(data["devices"].get(serial))
 
-    def get_preview_native(self) -> bool:
+    def get_preview_size(self) -> str:
         data = self._load_raw()
-        value = data.get("preview_native")
-        if not isinstance(value, bool):
-            return True
+        value = data.get("preview_size")
+        if not isinstance(value, str) or value not in ("kecil", "sedang", "besar", "native"):
+            return "sedang"
         return value
 
-    def set_preview_native(self, enabled: bool) -> None:
+    def set_preview_size(self, mode: str) -> None:
+        if mode not in ("kecil", "sedang", "besar", "native"):
+            mode = "sedang"
         data = self._load_raw()
-        data["preview_native"] = bool(enabled)
+        data["preview_size"] = mode
         self._write_raw(data)
 
     def get_adb_path(self) -> str:

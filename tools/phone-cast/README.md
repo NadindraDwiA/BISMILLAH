@@ -114,15 +114,19 @@ Gunakan OBS Studio (mis. versi 30.1+ / 33.x) di PC yang sama.
 ### Kualitas gambar (resolusi)
 
 OBS Window Capture mengambil gambar sebesar **ukuran jendela preview dalam
-piksel**. Opsi **Preview 1:1 (kualitas OBS)** (default aktif) menampilkan
-video pada ukuran piksel asli (memperhitungkan skala DPI Windows, mis. 125%)
-bila muat di layar; jika tidak muat, ukurannya diperkecil otomatis agar selalu
-pas di layar dan dikunci agar tidak ter-downscale manual. Contoh di layar
-1920×1080 dengan skala 125%: kamera 1920×1080 tampil ~1831×1030 piksel fisik,
-layar landscape ~1900×855 piksel fisik. Matikan centang tersebut jika ingin
-jendela bebas di-resize (mode pas-layar). Di OBS gunakan **Windows Graphics
-Capture** (default OBS 33) dan **Client Area**, dan jangan minimize jendela
-preview.
+piksel**. Pilihan **Ukuran preview** di jendela utama mengatur hal ini:
+- **Kecil** (40% layar), **Sedang** (60%, default), **Besar** (80% layar) —
+  jendela tidak memenuhi layar dan bisa di-resize bebas.
+- **1:1 (kualitas OBS)** — ukuran piksel asli video (memperhitungkan skala
+  DPI Windows, mis. 125%), otomatis diperkecil bila tidak muat layar dan
+  ukurannya dikunci. Contoh di layar 1920×1080@125%: kamera ~1831×1030 piksel
+  fisik, layar landscape ~1900×855 piksel fisik; jendela hampir memenuhi
+  layar. Di OBS gunakan **Windows Graphics Capture** (default OBS 33) dan
+  **Client Area**, dan jangan minimize jendela preview.
+
+Default **Sedang** menghasilkan tangkapan OBS sekitar 1151×648 piksel fisik
+pada laptop 1920×1080@125% (cukup untuk streaming 720p). Pilih **Besar** atau
+**1:1** saat butuh kualitas 1080p penuh di OBS.
 
 Untuk hasil terbaik di OBS:
 - **Layar**: pilih Resolusi `Asli` (atau `1440p`) dan Bitrate `24–32 Mbps`
@@ -165,10 +169,10 @@ tanpa audio.
   encoder terpisah di HP; pada Xiaomi 14T Pro keduanya berjalan stabil
   (Layar ~52 fps, Kamera ~30 fps).
 - Jendela preview menyesuaikan ukuran dan rasio otomatis saat layar HP
-  berputar portrait ↔ landscape (juga saat rotasi kamera berubah). Pada mode
-  **Preview 1:1**, ukuran jendela mengikuti piksel asli frame (disesuaikan DPI
-  Windows) dan otomatis diperkecil bila tidak muat layar; matikan centang
-  untuk mode pas-layar yang bisa di-resize bebas.
+  berputar portrait ↔ landscape (juga saat rotasi kamera berubah). Pilihan
+  **Ukuran preview** (Kecil/Sedang/Besar/1:1) disimpan global di setelan dan
+  bisa diubah kapan saja; mode 1:1 mengikuti piksel asli frame (disesuaikan
+  DPI Windows) dan otomatis diperkecil bila tidak muat layar.
 - Layar HP tetap menyala selama sesi layar berjalan (`stay_awake=true`); HP
   menjadi lebih hangat / baterai lebih cepat habis saat streaming lama.
 - Konten dengan `FLAG_SECURE` (mis. aplikasi banking, DRM/Netflix) tampil
