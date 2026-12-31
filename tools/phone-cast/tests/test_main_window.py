@@ -289,10 +289,14 @@ def test_camera_auto_rotation_follows_device_orientation(tmp_path, monkeypatch):
         def __init__(self, *args, **kwargs):
             super().__init__(*args, **kwargs)
             self.display_rotation = 0
+            self.physical_rotation = 0
             self.sensor = {"back": 90, "front": 270}
 
         def display_rotation_deg(self, serial):
             return self.display_rotation
+
+        def physical_rotation_deg(self, serial):
+            return self.physical_rotation
 
         def camera_sensor_orientation(self, serial, facing):
             return self.sensor.get(facing)
@@ -307,15 +311,28 @@ def test_camera_auto_rotation_follows_device_orientation(tmp_path, monkeypatch):
             and SourceKind.CAMERA in h.window._previews
         )
         preview = h.window._previews[SourceKind.CAMERA]
-        # Portrait upright back camera (sensor 90, display 0) -> rotate 90.
+        # Portrait upright back camera (sensor 90, tilt 0) -> rotate 90.
         assert _pump_until(lambda: preview._rotation == 90, 2.0)
 
-        # Phone rotated to landscape (display rotation 90) -> effective 0.
-        adb.display_rotation = 90
+        # Physical rotation follows the accelerometer even with display
+        # auto-rotate off: top edge left (270) -> raw landscape is upright (0).
+        adb.physical_rotation = 270
         assert _pump_until(lambda: preview._rotation == 0, 2.0)
 
-        # Front camera sensor 270 with display 0 -> rotate 270.
+        # Top edge right (90 clockwise) -> rotate 180; upside-down (180) -> 270.
+        adb.physical_rotation = 90
+        assert _pump_until(lambda: preview._rotation == 180, 2.0)
+        adb.physical_rotation = 180
+        assert _pump_until(lambda: preview._rotation == 270, 2.0)
+
+        # If no accelerometer is available, fall back to display rotation.
+        adb.physical_rotation = None
+        adb.display_rotation = 90
+        assert _pump_until(lambda: preview._rotation == 0, 2.0)
+        adb.physical_rotation = 0
         adb.display_rotation = 0
+
+        # Front camera sensor 270 with tilt 0 -> rotate 270.
         front_index = h.window.camera_facing_combo.findData("front")
         h.window.camera_facing_combo.setCurrentIndex(front_index)
         assert _pump_until(lambda: len(h.sessions_for(SourceKind.CAMERA)) == 2)

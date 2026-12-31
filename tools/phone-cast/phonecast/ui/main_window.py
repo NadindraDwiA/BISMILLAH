@@ -832,14 +832,24 @@ class MainWindow(QMainWindow):
         while not stop.is_set():
             if self._closing or generation != self._rotation_generation:
                 return
-            display: int | None = None
-            getter = getattr(self._adb, "display_rotation_deg", None)
+            physical: int | None = None
+            getter = getattr(self._adb, "physical_rotation_deg", None)
             if callable(getter):
                 try:
-                    display = getter(serial)
+                    physical = getter(serial)
                 except Exception:
-                    display = None
-            rotation = (int(sensor) - int(display or 0)) % 360
+                    physical = None
+            if physical is not None:
+                rotation = (int(sensor) + int(physical)) % 360
+            else:
+                display: int | None = None
+                getter = getattr(self._adb, "display_rotation_deg", None)
+                if callable(getter):
+                    try:
+                        display = getter(serial)
+                    except Exception:
+                        display = None
+                rotation = (int(sensor) - int(display or 0)) % 360
             try:
                 self.camera_rotation_tick.emit(generation, rotation)
             except RuntimeError:

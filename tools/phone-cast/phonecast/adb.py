@@ -92,6 +92,7 @@ class AdbClient:
         self._adb_path = Path(adb_path)
         self._runner = runner if runner is not None else _default_runner
         self._popen = popen if popen is not None else _default_popen
+        self._accel_sensor_names: dict[str, str] = {}
 
     def _run(
         self, args: Sequence[str], timeout: float = 15.0
@@ -170,6 +171,70 @@ class AdbClient:
                 value = int(match.group(1))
                 if value in (0, 90, 180, 270):
                     return value
+        return None
+
+    def _accelerometer_name(self, serial: str) -> str | None:
+        cached = self._accel_sensor_names.get(serial)
+        if cached:
+            return cached
+        output = self._shell_raw(
+            serial,
+            "dumpsys sensorservice | grep -m1 'android.sensor.accelerometer(1)'",
+        )
+        if not output:
+            return None
+        match = re.search(r"\)\s+(\S+)", output)
+        if not match:
+            return None
+        name = match.group(1)
+        self._accel_sensor_names[serial] = name
+        return name
+
+    def physical_rotation_deg(self, serial: str) -> int | None:
+        """Return physical clockwise tilt of the phone (0/90/180/270).
+
+        Reads the most recent accelerometer event so the camera can follow
+        physical rotation even when the phone's display auto-rotate is off.
+        Returns None when the phone is lying (nearly) flat and the
+        orientation is ambiguous.
+        """
+        name = self._accelerometer_name(serial)
+        if not name:
+            return None
+        output = self._shell_raw(
+            serial,
+            f"dumpsys sensorservice | grep -A 12 '{name}: last' | tail -n 6",
+        )
+        if not output:
+            return None
+        latest: tuple[float, float, float] | None = None
+        for line in output.splitlines():
+            match = re.search(
+                r"\)\s+(-?\d+(?:\.\d+)?),\s*(-?\d+(?:\.\d+)?),\s*(-?\d+(?:\.\d+)?)",
+                line,
+            )
+            if match:
+                latest = (
+                    float(match.group(1)),
+                    float(match.group(2)),
+                    float(match.group(3)),
+                )
+        if latest is None:
+            return None
+        x, y, z = latest
+        if abs(z) >= max(abs(x), abs(y)):
+            return None
+        threshold = 0.6 * 9.80665
+        if abs(y) >= abs(x):
+            if y >= threshold:
+                return 0
+            if y <= -threshold:
+                return 180
+            return None
+        if x <= -threshold:
+            return 90
+        if x >= threshold:
+            return 270
         return None
 
     def camera_sensor_orientation(self, serial: str, facing: str) -> int | None:

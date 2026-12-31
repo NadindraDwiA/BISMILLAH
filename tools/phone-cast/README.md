@@ -68,9 +68,10 @@ keluar.
      Resolusi (`Auto`, `720p`, `1080p`, `1440p`), FPS (`30`, `60`), Rotasi
      (`Otomatis`/`0°`/`90°`/`180°`/`270°`), dan Bitrate (`4`/`8`/`12 Mbps`).
      Mode **Otomatis** (default) memutar gambar sesuai orientasi sensor kamera
-     dan rotasi layar HP sehingga gambar tegak saat HP dipegang portrait,
-     serta mengikuti saat HP diputar ke landscape (auto-rotate HP perlu aktif
-     untuk perubahan landscape otomatis).
+     dan arah putaran fisik HP (dibaca dari akselerometer, jadi tetap
+     mengikuti walau auto-rotate HP mati; jika HP tidur datar, orientasi
+     terakhir dipertahankan). Gambar tegak saat HP dipegang portrait dan
+     mengikuti saat HP diputar ke kiri/kanan/terbalik.
 5. Mencentang kotak sumber langsung memulai sesi; menghapus centang
    menghentikannya. Tombol **Mulai** memulai semua sumber yang dicentang,
    **Berhenti** menghentikan sumber yang sedang berjalan, dan **Coba lagi**
@@ -146,9 +147,9 @@ tanpa audio.
   tertentu juga bisa senyap.
 - Mengganti lensa, resolusi, fps, atau bitrate kamera saat aktif akan
   me-restart sesi kamera ±1–2 detik; sesi layar tidak terganggu. Rotasi
-  (Otomatis maupun manual) tidak me-restart sesi. Jika auto-rotate HP mati,
-  mode Otomatis memakai orientasi portrait HP (kamera tegak saat HP berdiri);
-  pilih sudut manual untuk landscape.
+  (Otomatis maupun manual) tidak me-restart sesi. Mode Otomatis membaca
+  akselerometer HP sehingga tidak bergantung pada setelan auto-rotate HP;
+  bila sensor tidak tersedia, ia jatuh ke rotasi layar HP.
 - Di **Android 11**, layar HP harus sudah terbuka saat sesi layar dimulai
   (batasan scrcpy). Android 12+ tidak bermasalah.
 - Kamera gagal jika sedang dipakai aplikasi lain; sebagian HP hanya

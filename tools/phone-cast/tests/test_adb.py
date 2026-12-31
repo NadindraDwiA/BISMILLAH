@@ -118,6 +118,42 @@ def test_camera_sensor_orientation_parses_facing_pairs():
     assert "dumpsys media.camera" in " ".join(run.calls[0])
 
 
+def test_physical_rotation_deg_maps_accelerometer_to_clockwise_tilt():
+    sensor_list = (
+        "0x00000001) lsm6dsvq_acc | st | ver: 1 | "
+        "type: android.sensor.accelerometer(1) | perm: n/a | flags: 0x00000000\n"
+    )
+    def recent(x, y, z):
+        return (
+            "\t10 (ts=1.0, wall=10:53:34) "
+            f"{x}, {y}, {z}, \n"
+        )
+    cases = [
+        ((0.0, 9.8, 0.0), 0),
+        ((-9.8, 0.0, 0.0), 90),
+        ((0.0, -9.8, 0.0), 180),
+        ((9.8, 0.0, 0.0), 270),
+        ((0.0, 0.0, 9.8), None),  # flat: ambiguous, hold previous
+    ]
+    for (x, y, z), expected in cases:
+        run = fake_runner([sensor_list, recent(x, y, z)])
+        adb = AdbClient(Path("C:/fake/adb.exe"), runner=run)
+        assert adb.physical_rotation_deg("SER") == expected
+        assert "dumpsys sensorservice" in " ".join(run.calls[0])
+
+    # Sensor name is cached; a second poll only needs the events query.
+    run = fake_runner([sensor_list, recent(0.0, 9.8, 0.0), recent(-9.8, 0.0, 0.0)])
+    adb = AdbClient(Path("C:/fake/adb.exe"), runner=run)
+    assert adb.physical_rotation_deg("SER") == 0
+    assert adb.physical_rotation_deg("SER") == 90
+    assert len(run.calls) == 3
+
+    # Missing sensor information falls back cleanly.
+    run = fake_runner(["", ""])
+    adb = AdbClient(Path("C:/fake/adb.exe"), runner=run)
+    assert adb.physical_rotation_deg("SER") is None
+
+
 def test_find_adb_configured_env_and_fallback(tmp_path: Path, monkeypatch):
     for name in ("ADB", "ANDROID_HOME", "ANDROID_SDK_ROOT", "LOCALAPPDATA", "PATH"):
         monkeypatch.delenv(name, raising=False)
