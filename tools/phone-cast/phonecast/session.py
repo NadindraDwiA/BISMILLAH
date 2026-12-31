@@ -34,7 +34,6 @@ class SessionStreamError(RuntimeError):
 
 @dataclass
 class SessionCallbacks:
-    on_session: Callable[[SessionInfo], None] | None = None
     on_frame: Callable[[Any], None] | None = None
     on_pcm: Callable[[bytes], None] | None = None
     on_error: Callable[[str], None] | None = None

@@ -35,6 +35,15 @@ class PcmRingBuffer:
         del self._buffer[:count]
         return data
 
+    def prepend(self, data: bytes) -> None:
+        """Return unwritten data to the front, trimming newest bytes if full."""
+        if not data:
+            return
+        self._buffer[0:0] = data
+        excess = len(self._buffer) - self._max_bytes
+        if excess > 0:
+            del self._buffer[-excess:]
+
     def clear(self) -> None:
         self._buffer.clear()
 
@@ -83,7 +92,7 @@ class AudioDecoder:
         av_packet.pts = packet.pts
         try:
             frames = self._codec.decode(av_packet)
-        except BlockingIOError:
+        except (BlockingIOError, av.error.InvalidDataError):
             return
         for frame in frames:
             resampled = self._resampler.resample(frame)

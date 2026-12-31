@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import threading
+from pathlib import Path
 from typing import Any
 
 from PySide6.QtCore import QObject, Qt, Signal
@@ -9,15 +11,18 @@ from PySide6.QtGui import QCloseEvent
 from PySide6.QtWidgets import (
     QCheckBox,
     QComboBox,
+    QFileDialog,
     QGroupBox,
     QHBoxLayout,
     QLabel,
     QMainWindow,
+    QMessageBox,
     QPushButton,
     QVBoxLayout,
     QWidget,
 )
 
+from phonecast.audio import PcmRingBuffer
 from phonecast.controller import PhoneCastController, SourceKind, SourceState
 from phonecast.settings import (
     CameraSettings,
@@ -84,25 +89,89 @@ _ERROR_STYLE = "color: #c62828;"
 _RUNNING_STYLE = "color: #2e7d32;"
 
 
+_PCM_BUFFER_BYTES = 96000
+
+
 class ControllerBridge(QObject):
-    """Thread-safe bridge forwarding controller callbacks to the GUI thread."""
+    """Thread-safe bridge forwarding controller callbacks to the GUI thread.
+
+    Frames are coalesced per source so a busy GUI only ever receives the
+    latest frame.  PCM is accumulated in a bounded drop-oldest ring buffer and
+    the GUI is signalled once when data becomes available.
+    """
 
     state_signal = Signal(object, object, str)
     frame_signal = Signal(object)
-    pcm_signal = Signal(bytes)
+    pcm_signal = Signal()
+
+    def __init__(self, parent: QObject | None = None) -> None:
+        super().__init__(parent)
+        self._lock = threading.Lock()
+        self._latest_frames: dict[object, object] = {}
+        self._frame_pending: set[object] = set()
+        self._pcm = PcmRingBuffer(_PCM_BUFFER_BYTES)
 
     def on_state(self, kind: object, state: object, message: str) -> None:
-        self.state_signal.emit(kind, state, message or "")
+        try:
+            self.state_signal.emit(kind, state, message or "")
+        except RuntimeError:
+            pass
 
     def on_frame(self, kind: object, frame: object) -> None:
-        self.frame_signal.emit((kind, frame))
+        emit = False
+        with self._lock:
+            self._latest_frames[kind] = frame
+            if kind not in self._frame_pending:
+                self._frame_pending.add(kind)
+                emit = True
+        if emit:
+            try:
+                self.frame_signal.emit(kind)
+            except RuntimeError:
+                pass
+
+    def take_latest_frame(self, kind: object) -> object | None:
+        with self._lock:
+            self._frame_pending.discard(kind)
+            return self._latest_frames.pop(kind, None)
+
+    def discard_frames(self) -> None:
+        with self._lock:
+            self._latest_frames.clear()
+            self._frame_pending.clear()
 
     def on_pcm(self, pcm: bytes) -> None:
-        self.pcm_signal.emit(bytes(pcm))
+        if not pcm:
+            return
+        emit = False
+        with self._lock:
+            was_empty = self._pcm.available == 0
+            self._pcm.append(bytes(pcm))
+            if was_empty and self._pcm.available > 0:
+                emit = True
+        if emit:
+            try:
+                self.pcm_signal.emit()
+            except RuntimeError:
+                pass
+
+    def drain_pcm(self) -> bytes:
+        with self._lock:
+            available = self._pcm.available
+            if available <= 0:
+                return b""
+            return self._pcm.read(available)
+
+    def discard_pcm(self) -> None:
+        with self._lock:
+            self._pcm.clear()
 
 
 class MainWindow(QMainWindow):
     """Control panel for the screen and camera sources."""
+
+    devices_loaded = Signal(int, object, object)
+    device_activated = Signal(int, str)
 
     def __init__(
         self,
@@ -123,6 +192,11 @@ class MainWindow(QMainWindow):
         self._updating_ui = False
         self._closing = False
         self._audio_active = False
+        self._devices_loading = False
+        self._activating = False
+        self._refresh_generation = 0
+        self._activation_generation = 0
+        self._activation_lock = threading.Lock()
         self._previews: dict[SourceKind, PreviewWindow] = {}
         self._states: dict[SourceKind, SourceState] = {
             SourceKind.DISPLAY: SourceState.STOPPED,
@@ -155,10 +229,12 @@ class MainWindow(QMainWindow):
         )
         self.device_combo.setMinimumContentsLength(24)
         self.refresh_button = QPushButton("Muat ulang", central)
+        self.adb_path_button = QPushButton("Lokasi adb...", central)
         self.device_status = QLabel("", central)
         device_row.addWidget(QLabel("Perangkat", central))
         device_row.addWidget(self.device_combo, 1)
         device_row.addWidget(self.refresh_button)
+        device_row.addWidget(self.adb_path_button)
         device_row.addWidget(self.device_status)
         root.addLayout(device_row)
 
@@ -269,9 +345,12 @@ class MainWindow(QMainWindow):
         bridge.state_signal.connect(self._on_state, queued)
         bridge.frame_signal.connect(self._on_frame, queued)
         bridge.pcm_signal.connect(self._on_pcm, queued)
+        self.devices_loaded.connect(self._on_devices_loaded, queued)
+        self.device_activated.connect(self._on_device_activated, queued)
 
         self.device_combo.currentIndexChanged.connect(self._on_device_index_changed)
         self.refresh_button.clicked.connect(self.refresh_devices)
+        self.adb_path_button.clicked.connect(self._on_choose_adb_path)
         self.screen_check.toggled.connect(self._on_screen_toggled)
         self.camera_check.toggled.connect(self._on_camera_toggled)
         for combo in (
@@ -347,30 +426,61 @@ class MainWindow(QMainWindow):
     # -------------------------------------------------------------- devices
 
     def refresh_devices(self) -> None:
+        if self._closing or self._devices_loading:
+            return
+        self._device_error = ""
+        self._devices_loading = True
+        self._refresh_generation += 1
+        generation = self._refresh_generation
+        self.refresh_button.setEnabled(False)
+        self._set_device_status("Memuat perangkat...")
+        threading.Thread(
+            target=self._list_devices_worker,
+            args=(generation,),
+            name="phonecast-list-devices",
+            daemon=True,
+        ).start()
+
+    def _list_devices_worker(self, generation: int) -> None:
+        try:
+            devices = list(self._adb.list_devices())
+            error = ""
+        except Exception as exc:
+            devices = []
+            error = str(exc) or exc.__class__.__name__
+        if self._closing or generation != self._refresh_generation:
+            return
+        try:
+            self.devices_loaded.emit(generation, devices, error)
+        except RuntimeError:
+            pass
+
+    def _on_devices_loaded(
+        self, generation: int, devices: object, error: object
+    ) -> None:
+        if self._closing or generation != self._refresh_generation:
+            return
+        self._devices_loading = False
+        self.refresh_button.setEnabled(True)
         previous = self._active_serial
+        loaded = list(devices) if isinstance(devices, (list, tuple)) else []
         self._updating_ui = True
         try:
             self.device_combo.clear()
-            self._devices = []
-            self._device_error = ""
-            try:
-                devices = list(self._adb.list_devices())
-            except Exception as exc:
-                devices = []
-                self._device_error = str(exc) or exc.__class__.__name__
-            self._devices = devices
-            for device in devices:
+            self._devices = loaded
+            self._device_error = str(error) if error else ""
+            for device in loaded:
                 model = getattr(device, "model", "") or ""
                 serial = getattr(device, "serial", "") or ""
                 label = f"{model} ({serial})" if model else serial
                 self.device_combo.addItem(label, serial)
             target_index = -1
             if previous:
-                for index, device in enumerate(devices):
+                for index, device in enumerate(loaded):
                     if getattr(device, "serial", None) == previous:
                         target_index = index
                         break
-            if target_index < 0 and devices:
+            if target_index < 0 and loaded:
                 target_index = 0
             if target_index >= 0:
                 self.device_combo.setCurrentIndex(target_index)
@@ -383,6 +493,29 @@ class MainWindow(QMainWindow):
             self._activate_device(chosen)
         else:
             self._update_buttons()
+
+    def _on_choose_adb_path(self, *_args: object) -> None:
+        selected, _ = QFileDialog.getOpenFileName(
+            self,
+            "Pilih adb.exe",
+            self._store.get_adb_path(),
+            "adb.exe (adb.exe);;Semua file (*.*)",
+        )
+        if not selected:
+            return
+        candidate = Path(selected)
+        if not candidate.is_file():
+            QMessageBox.warning(
+                self, "PhoneCast — adb", "File adb tidak ditemukan."
+            )
+            return
+        self._store.set_adb_path(str(candidate))
+        QMessageBox.information(
+            self,
+            "PhoneCast — adb",
+            f"Lokasi adb disimpan:\n{candidate}\n\n"
+            "Perubahan berlaku setelah restart PhoneCast.",
+        )
 
     def _selected_serial(self) -> str | None:
         index = self.device_combo.currentIndex()
@@ -436,20 +569,52 @@ class MainWindow(QMainWindow):
             self._close_preview(kind)
         self._audio_active = False
         self._audio.stop()
+        self._bridge.discard_pcm()
+        self._bridge.discard_frames()
 
-        if serial:
-            self._controller.set_active_device(serial)
-        elif self._active_serial is not None:
-            self._controller.set_active_device("")
         self._active_serial = serial
-
+        self._activation_generation += 1
+        generation = self._activation_generation
+        self._activating = True
         for kind in SourceKind:
             self._states[kind] = SourceState.STOPPED
+            self._sync_checkbox(kind, False)
+            self._update_source_status(kind, SourceState.STOPPED, "")
+        self._update_buttons()
 
+        if self._closing:
+            return
+        threading.Thread(
+            target=self._activate_device_worker,
+            args=(generation, serial or ""),
+            name="phonecast-activate-device",
+            daemon=True,
+        ).start()
+
+    def _activate_device_worker(self, generation: int, serial: str) -> None:
+        try:
+            with self._activation_lock:
+                if self._closing or generation != self._activation_generation:
+                    return
+                self._controller.set_active_device(serial)
+        except Exception:
+            pass
+        if self._closing or generation != self._activation_generation:
+            return
+        try:
+            self.device_activated.emit(generation, serial)
+        except RuntimeError:
+            pass
+
+    def _on_device_activated(self, generation: int, serial: str) -> None:
+        if self._closing or generation != self._activation_generation:
+            return
+        if (self._active_serial or "") != serial:
+            return
+        self._activating = False
         settings = self._controller.device_settings()
         self._load_settings(settings)
         self._apply_gating()
-
         for kind in SourceKind:
             self._update_source_status(kind, SourceState.STOPPED, "")
         self._update_buttons()
@@ -511,6 +676,10 @@ class MainWindow(QMainWindow):
     def _on_screen_toggled(self, checked: bool) -> None:
         if self._updating_ui or self._closing:
             return
+        if self._activating:
+            if checked:
+                self._sync_checkbox(SourceKind.DISPLAY, False)
+            return
         if checked:
             self._controller.start(SourceKind.DISPLAY)
         else:
@@ -518,6 +687,10 @@ class MainWindow(QMainWindow):
 
     def _on_camera_toggled(self, checked: bool) -> None:
         if self._updating_ui or self._closing:
+            return
+        if self._activating:
+            if checked:
+                self._sync_checkbox(SourceKind.CAMERA, False)
             return
         if checked:
             self._controller.start(SourceKind.CAMERA)
@@ -529,22 +702,34 @@ class MainWindow(QMainWindow):
         if kind == SourceKind.DISPLAY:
             self._audio_active = False
             self._audio.stop()
+            self._bridge.discard_pcm()
         self._controller.stop(kind)
         self._apply_source_state(kind, SourceState.STOPPED, "")
 
     # ---------------------------------------------------------- option ops
 
     def _on_screen_controls_changed(self, *_args: object) -> None:
-        if self._updating_ui or self._closing or self._active_serial is None:
+        if (
+            self._updating_ui
+            or self._closing
+            or self._activating
+            or self._active_serial is None
+        ):
             return
         screen = self._screen_settings()
         self._controller.update_screen(screen)
         if not screen.audio:
             self._audio_active = False
             self._audio.stop()
+            self._bridge.discard_pcm()
 
     def _on_camera_controls_changed(self, *_args: object) -> None:
-        if self._updating_ui or self._closing or self._active_serial is None:
+        if (
+            self._updating_ui
+            or self._closing
+            or self._activating
+            or self._active_serial is None
+        ):
             return
         camera = self._camera_settings()
         preview = self._previews.get(SourceKind.CAMERA)
@@ -555,6 +740,8 @@ class MainWindow(QMainWindow):
     # -------------------------------------------------------------- buttons
 
     def _on_start_clicked(self, *_args: object) -> None:
+        if self._activating:
+            return
         for kind in SourceKind:
             if (
                 self._is_source_checked(kind)
@@ -595,6 +782,7 @@ class MainWindow(QMainWindow):
             if kind == SourceKind.DISPLAY:
                 if state == SourceState.STARTING:
                     self._audio.stop()
+                    self._bridge.discard_pcm()
                 self._audio_active = bool(self._screen_settings().audio)
         else:
             self._close_preview(kind)
@@ -602,6 +790,7 @@ class MainWindow(QMainWindow):
             if kind == SourceKind.DISPLAY:
                 self._audio_active = False
                 self._audio.stop()
+                self._bridge.discard_pcm()
         self._update_source_status(kind, state, message)
         self._update_buttons()
 
@@ -694,15 +883,17 @@ class MainWindow(QMainWindow):
             return
         self._apply_source_state(source_kind, source_state, message or "")
 
-    def _on_frame(self, payload: object) -> None:
+    def _on_frame(self, kind: object) -> None:
         if self._closing:
             return
-        if not isinstance(payload, tuple) or len(payload) != 2:
-            return
-        kind, frame = payload
         try:
             source_kind = SourceKind(kind)
-        except ValueError:
+        except (ValueError, TypeError):
+            return
+        frame = self._bridge.take_latest_frame(kind)
+        if frame is None and kind != source_kind:
+            frame = self._bridge.take_latest_frame(source_kind)
+        if frame is None:
             return
         preview = self._previews.get(source_kind)
         if preview is None:
@@ -712,19 +903,25 @@ class MainWindow(QMainWindow):
         if preview is not None:
             preview.set_frame(frame)
 
-    def _on_pcm(self, pcm: bytes) -> None:
+    def _on_pcm(self) -> None:
+        data = self._bridge.drain_pcm()
         if self._closing or not self._audio_active:
             return
         if self._states[SourceKind.DISPLAY] not in _ACTIVE_STATES:
             return
-        self._audio.append(pcm)
+        if data:
+            self._audio.append(data)
 
     # ---------------------------------------------------------------- closing
 
     def closeEvent(self, event: QCloseEvent) -> None:
         self._closing = True
+        self._refresh_generation += 1
+        self._activation_generation += 1
         self._audio_active = False
         self._audio.stop()
+        self._bridge.discard_pcm()
+        self._bridge.discard_frames()
         for kind in list(self._previews):
             self._close_preview(kind)
         try:

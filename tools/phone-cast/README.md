@@ -11,10 +11,13 @@ PC sendiri berbasis Python + PySide6 + PyAV.
 - Windows 11 64-bit.
 - Python 3.14 (64-bit) terpasang dan bisa dipanggil sebagai `python`.
 - Android SDK **platform-tools** (`adb.exe`). PhoneCast mencari `adb` di:
+  - path yang disimpan di setelan (`adb_path` di `%APPDATA%\PhoneCast\settings.json`),
   - variabel lingkungan `ADB` (path lengkap `adb.exe`),
   - `ANDROID_HOME` / `ANDROID_SDK_ROOT` (`<root>\platform-tools\adb.exe`),
   - `%LOCALAPPDATA%\Android\Sdk\platform-tools\adb.exe`,
   - `PATH`.
+  Jika tetap tidak ditemukan, PhoneCast menawarkan dialog untuk memilih
+  `adb.exe` secara manual dan menyimpan pilihannya ke setelan tersebut.
 - Kabel USB **data** (bukan kabel charge-only), sebaiknya langsung ke port
   laptop (bukan hub).
 - HP Android dengan **USB debugging** aktif dan izin RSA ("Allow USB
@@ -44,7 +47,10 @@ PC sendiri berbasis Python + PySide6 + PyAV.
    .venv\Scripts\python -m phonecast
    ```
 
-Jika `adb` tidak ditemukan, PhoneCast menampilkan pesan panduan dan keluar.
+Jika `adb` tidak ditemukan, PhoneCast menampilkan panduan lalu membuka
+pemilih file untuk memilih `adb.exe`. Pilihan yang valid disimpan ke setelan
+dan langsung dipakai; jika dibatalkan, panduan ditampilkan lagi dan aplikasi
+keluar.
 
 ## Cara pakai
 
@@ -74,6 +80,9 @@ Jika `adb` tidak ditemukan, PhoneCast menampilkan pesan panduan dan keluar.
 8. Pengaturan disimpan per perangkat (berdasarkan serial adb) di
    `%APPDATA%\PhoneCast\settings.json` dan dimuat kembali saat perangkat
    dipilih.
+9. Tombol **Lokasi adb...** membuka pemilih file untuk mengganti `adb.exe`
+   yang dipakai. Path disimpan ke setelan dan **berlaku setelah PhoneCast
+   di-restart**.
 
 ## Setup OBS Studio
 
@@ -150,7 +159,7 @@ tanpa audio.
 
 | Gejala | Solusi |
 | --- | --- |
-| Dialog "adb tidak ditemukan" saat mulai | Pasang Android SDK platform-tools, tambahkan folder platform-tools ke `PATH`, atau set `ANDROID_HOME` / `ANDROID_SDK_ROOT` / `ADB`. Lokasi umum: `%LOCALAPPDATA%\Android\Sdk\platform-tools\adb.exe`. |
+| Dialog "adb tidak ditemukan" saat mulai | Pasang Android SDK platform-tools lalu pilih `adb.exe` di dialog pemilih file yang muncul (pilihan disimpan ke setelan); atau gunakan tombol **Lokasi adb...** di jendela utama (berlaku setelah restart). Alternatif: tambahkan folder platform-tools ke `PATH` / set `ANDROID_HOME` / `ANDROID_SDK_ROOT` / `ADB`. Lokasi umum: `%LOCALAPPDATA%\Android\Sdk\platform-tools\adb.exe`. |
 | HP tidak muncul di dropdown / "Tidak ada perangkat" | Cek kabel data (bukan charge-only), ganti port USB langsung ke laptop, pasang driver USB OEM (Xiaomi/Google/Samsung dll.), lalu klik **Muat ulang**. Uji dengan `adb devices -l`. |
 | Status `Unauthorized` | Buka kunci HP, setujui dialog "Allow USB debugging" (centang "Always allow"). Jika dialog tidak muncul: cabut-colok kabel atau matikan lalu nyalakan lagi USB debugging. |
 | Status `offline` | Cabut-colok kabel atau `adb kill-server` lalu klik **Muat ulang**. |
@@ -190,9 +199,10 @@ USB, Windows 11, Python 3.14.2, PyAV 19.1.0, PySide6 6.12.1,
 - **Smoke test GUI**: jendela `PhoneCast` muncul, responsif, ~93 MB working
   set, tertutup bersih tanpa error.
 - **Perbaikan dari E2E**: ID codec AAC scrcpy (`0x00616163`, byte NUL di
-  depan) sebelumnya ditolak sebagai codec tidak dikenal sehingga fallback
-  AAC gagal; kini dipetakan dengan benar dan fallback AAC terverifikasi
-  berjalan di perangkat nyata.
+  depan) sebelumnya ditolak sebagai codec tidak dikenal; kini dipetakan
+  dengan benar dan stream AAC nyata terverifikasi end-to-end di perangkat
+  nyata. Jalur retry otomatis Opus→AAC diverifikasi oleh unit test (tidak
+  diuji ulang pada perangkat nyata).
 
 ## Lisensi
 

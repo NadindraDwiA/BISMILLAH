@@ -87,7 +87,6 @@ class PhoneCastController:
             kind: SourceState.STOPPED for kind in SourceKind
         }
         self._messages: dict[SourceKind, str] = {kind: "" for kind in SourceKind}
-        self._errors: dict[SourceKind, str] = {kind: "" for kind in SourceKind}
         self._handles: dict[SourceKind, SessionHandle | None] = {
             kind: None for kind in SourceKind
         }
@@ -98,9 +97,14 @@ class PhoneCastController:
     # ------------------------------------------------------------- public API
 
     def set_active_device(self, serial: str) -> None:
+        with self._lock:
+            if self._shutdown:
+                return
         for kind in SourceKind:
             self.stop(kind)
         with self._lock:
+            if self._shutdown:
+                return
             self._serial = serial
             self._settings = self._store.get(serial)
             self._audio_codec_override = {}
@@ -109,7 +113,7 @@ class PhoneCastController:
         except Exception:
             sdk = 0
         with self._lock:
-            if self._serial == serial:
+            if self._serial == serial and not self._shutdown:
                 self._caps = Capabilities(sdk)
 
     def device_settings(self) -> DeviceSettings:
@@ -190,7 +194,6 @@ class PhoneCastController:
 
             self._states[kind] = SourceState.STARTING
             self._messages[kind] = ""
-            self._errors[kind] = ""
             self._notify_state(kind, SourceState.STARTING, "")
 
             if self._shutdown or self._generation[kind] != generation:
@@ -227,7 +230,6 @@ class PhoneCastController:
             self._handles[kind] = None
             self._states[kind] = SourceState.STOPPED
             self._messages[kind] = ""
-            self._errors[kind] = ""
         if old is not None:
             try:
                 old.stop()
@@ -288,7 +290,6 @@ class PhoneCastController:
     def _set_error_locked(self, kind: SourceKind, message: str) -> None:
         self._states[kind] = SourceState.ERROR
         self._messages[kind] = message
-        self._errors[kind] = message
         self._notify_state(kind, SourceState.ERROR, message)
 
     def _is_current_locked(
@@ -382,7 +383,6 @@ class PhoneCastController:
                 if self._states[kind] != SourceState.ERROR:
                     self._states[kind] = SourceState.STOPPED
                     self._messages[kind] = ""
-                    self._errors[kind] = ""
                     notify = True
             if notify:
                 self._notify_state(kind, SourceState.STOPPED, "")

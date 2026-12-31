@@ -5,7 +5,7 @@ from __future__ import annotations
 from PySide6.QtCore import QObject, QTimer
 from PySide6.QtMultimedia import QAudioFormat, QAudioSink, QMediaDevices
 
-from phonecast.audio import PcmRingBuffer
+from phonecast.audio import PCM_FRAME_BYTES, PcmRingBuffer
 
 _SAMPLE_RATE = 48000
 _CHANNELS = 2
@@ -138,6 +138,7 @@ class AudioOutput(QObject):
             if free <= 0:
                 return
             limit = min(limit, int(free))
+        limit = (limit // PCM_FRAME_BYTES) * PCM_FRAME_BYTES
         if limit <= 0:
             return
         data = self._ring.read(limit)
@@ -150,3 +151,9 @@ class AudioOutput(QObject):
             return
         if written is None or written < 0:
             self._disable()
+            return
+        if written == 0:
+            self._ring.prepend(data)
+            return
+        if written < len(data):
+            self._ring.prepend(data[written:])

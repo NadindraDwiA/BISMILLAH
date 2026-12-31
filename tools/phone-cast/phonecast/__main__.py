@@ -6,13 +6,23 @@ import os
 import sys
 from pathlib import Path
 
-from PySide6.QtWidgets import QApplication, QMessageBox
+from PySide6.QtWidgets import QApplication, QFileDialog, QMessageBox
 
 from phonecast.adb import AdbClient, find_adb
 from phonecast.controller import PhoneCastController
 from phonecast.session import ScrcpySession
 from phonecast.settings import SettingsStore
 from phonecast.ui.main_window import ControllerBridge, MainWindow
+
+_ADB_GUIDANCE = (
+    "adb tidak ditemukan.\n\n"
+    "Pasang Android SDK platform-tools lalu pilih adb.exe secara manual, "
+    "atau gunakan salah satu cara berikut sebelum menjalankan ulang:\n"
+    "• Tambahkan folder platform-tools ke PATH, atau\n"
+    "• Setel variabel lingkungan ANDROID_HOME / ANDROID_SDK_ROOT, atau\n"
+    "• Setel variabel lingkungan ADB ke path lengkap adb.exe.\n\n"
+    "Lokasi umum: %LOCALAPPDATA%\\Android\\Sdk\\platform-tools\\adb.exe"
+)
 
 
 def server_jar_path() -> Path:
@@ -28,14 +38,36 @@ def _show_missing_adb_message() -> None:
     QMessageBox.critical(
         None,
         "PhoneCast — adb tidak ditemukan",
-        "adb tidak ditemukan.\n\n"
-        "Pasang Android SDK platform-tools lalu pastikan adb.exe dapat ditemukan "
-        "dengan salah satu cara berikut:\n"
-        "• Tambahkan folder platform-tools ke PATH, atau\n"
-        "• Setel variabel lingkungan ANDROID_HOME / ANDROID_SDK_ROOT, atau\n"
-        "• Setel variabel lingkungan ADB ke path lengkap adb.exe.\n\n"
-        "Lokasi umum: %LOCALAPPDATA%\\Android\\Sdk\\platform-tools\\adb.exe",
+        _ADB_GUIDANCE,
     )
+
+
+def _prompt_for_adb_path(store: SettingsStore) -> Path | None:
+    QMessageBox.information(
+        None,
+        "PhoneCast — adb tidak ditemukan",
+        _ADB_GUIDANCE + "\n\nKlik OK untuk memilih adb.exe secara manual.",
+    )
+    start = store.get_adb_path()
+    if not start:
+        local_app_data = os.environ.get("LOCALAPPDATA")
+        if local_app_data:
+            candidate = Path(local_app_data) / "Android" / "Sdk" / "platform-tools"
+            if candidate.is_dir():
+                start = str(candidate)
+    selected, _ = QFileDialog.getOpenFileName(
+        None,
+        "Pilih adb.exe",
+        start,
+        "adb.exe (adb.exe);;Semua file (*.*)",
+    )
+    if selected:
+        candidate = Path(selected)
+        if candidate.is_file():
+            store.set_adb_path(str(candidate))
+            return candidate
+    _show_missing_adb_message()
+    return None
 
 
 def main() -> int:
@@ -45,13 +77,14 @@ def main() -> int:
     app.setApplicationName("PhoneCast")
 
     server_jar = server_jar_path()
-    adb_path = find_adb()
+    store = SettingsStore(settings_path())
+    adb_path = find_adb(store.get_adb_path() or None)
     if adb_path is None:
-        _show_missing_adb_message()
-        return 1
+        adb_path = _prompt_for_adb_path(store)
+        if adb_path is None:
+            return 1
 
     adb_client = AdbClient(adb_path)
-    store = SettingsStore(settings_path())
     bridge = ControllerBridge()
     controller = PhoneCastController(
         adb_client,

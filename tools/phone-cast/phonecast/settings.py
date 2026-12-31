@@ -149,10 +149,36 @@ class SettingsStore:
         data = self._load_raw()
         return _validate_device(data["devices"].get(serial))
 
+    def get_adb_path(self) -> str:
+        data = self._load_raw()
+        value = data.get("adb_path")
+        if not isinstance(value, str):
+            return ""
+        return value.strip()
+
+    def set_adb_path(self, path: str) -> None:
+        data = self._load_raw()
+        value = path.strip() if isinstance(path, str) else ""
+        if value:
+            data["adb_path"] = value
+        else:
+            data.pop("adb_path", None)
+        self._write_raw(data)
+
     def save_device(self, serial: str, settings: DeviceSettings) -> None:
         data = self._load_raw()
         data["devices"][serial] = asdict(settings)
+        self._write_raw(data)
+
+    def _write_raw(self, data: dict[str, Any]) -> None:
         self._path.parent.mkdir(parents=True, exist_ok=True)
         tmp = self._path.with_name(self._path.name + ".tmp")
-        tmp.write_text(json.dumps(data, indent=2), encoding="utf-8")
-        tmp.replace(self._path)
+        try:
+            tmp.write_text(json.dumps(data, indent=2), encoding="utf-8")
+            tmp.replace(self._path)
+        finally:
+            if tmp.exists():
+                try:
+                    tmp.unlink()
+                except OSError:
+                    pass

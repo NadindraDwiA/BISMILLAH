@@ -1,4 +1,4 @@
-import io, struct, threading, time, pytest
+import io, socket, struct, threading, time, pytest
 from phonecast.protocol import SessionInfo, MediaPacket
 from phonecast.session import (
     SessionStreamError, SessionCallbacks, read_video_loop, read_audio_loop,
@@ -97,8 +97,6 @@ def test_session_reports_error_when_server_never_connects(tmp_path):
     assert start[4][:2] == [f"scid={int(start[4][0][5:], 16):08x}", "log_level=warn"]
     assert start[4][2:] == ["video=true", "audio=true"]
     s.stop()
-
-import socket
 
 class BlockingListener:
     def __init__(self):

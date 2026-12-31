@@ -26,6 +26,19 @@ def test_ring_buffer_clear():
     buf = PcmRingBuffer(max_bytes=8); buf.append(b"abcd"); buf.clear()
     assert buf.available == 0
 
+
+def test_ring_buffer_prepend_restores_front_and_trims_newest():
+    buf = PcmRingBuffer(max_bytes=12)
+    buf.append(b"CCCCDDDD")
+    buf.prepend(b"AAAABBBB")
+    assert buf.available == 12
+    assert buf.read(100) == b"AAAABBBBCCCC"
+    # Prepend that exceeds capacity keeps the prepended (older) bytes.
+    buf = PcmRingBuffer(max_bytes=8)
+    buf.append(b"CCCCDDDD")
+    buf.prepend(b"AAAABBBB")
+    assert buf.read(100) == b"AAAABBBB"
+
 import numpy as np
 
 class FakeAudioFrame:
@@ -49,6 +62,25 @@ def test_audio_decoder_forwards_pcm_and_config():
     dec.set_config(MediaPacket(0, False, True, b"OpusHead"))
     dec.decode(MediaPacket(48, False, False, b"pkt"))
     assert out == [b"\x01\x00\x02\x00"]
+
+def test_audio_decoder_ignores_invalid_packet_and_continues():
+    import av
+    class FlakyCodec:
+        def __init__(self): self.calls = 0; self.extradata = b""
+        def decode(self, packet):
+            self.calls += 1
+            if self.calls == 1:
+                raise av.error.InvalidDataError(1, "bad packet")
+            return [FakeAudioFrame(np.array([1, 2], dtype=np.int16))]
+    codec = FlakyCodec()
+    out = []
+    dec = AudioDecoder(out.append, codec_factory=lambda name: codec,
+                       resampler_factory=lambda: FakeResampler())
+    dec.decode(MediaPacket(0, False, False, b"bad"))
+    assert out == []
+    dec.decode(MediaPacket(48, False, False, b"good"))
+    assert out == [b"\x01\x00\x02\x00"]
+
 
 def test_real_aac_stream_with_config_decodes_to_non_silent_pcm():
     import av

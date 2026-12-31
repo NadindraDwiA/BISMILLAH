@@ -50,3 +50,13 @@ def test_invalid_inputs_raise():
         display_args(ScreenSettings(resolution="4320p"))
     with pytest.raises(ValueError):
         camera_args(CameraSettings(facing="side"))
+    with pytest.raises(ValueError):
+        display_args(ScreenSettings(fps=0))
+    with pytest.raises(ValueError):
+        display_args(ScreenSettings(bitrate_mbps=-1))
+    with pytest.raises(ValueError):
+        display_args(ScreenSettings(), audio_codec="")
+    with pytest.raises(ValueError):
+        camera_args(CameraSettings(resolution="720p", fps=0))
+    with pytest.raises(ValueError):
+        camera_args(CameraSettings(resolution="720p", bitrate_mbps=0))

@@ -1,5 +1,6 @@
 import json
 from pathlib import Path
+import pytest
 from phonecast.settings import (
     CameraSettings, DeviceSettings, ScreenSettings, SettingsStore,
     SCREEN_RESOLUTIONS, CAMERA_RESOLUTIONS,
@@ -44,3 +45,32 @@ def test_save_creates_parent_dir_and_valid_json(tmp_path: Path):
     SettingsStore(target).save_device("X", DeviceSettings())
     data = json.loads(target.read_text(encoding="utf-8"))
     assert data["version"] == 1 and "X" in data["devices"]
+
+
+def test_adb_path_roundtrip_and_tolerant_reads(tmp_path: Path):
+    p = tmp_path / "settings.json"
+    store = SettingsStore(p)
+    assert store.get_adb_path() == ""
+    store.set_adb_path("  C:/tools/platform-tools/adb.exe  ")
+    assert SettingsStore(p).get_adb_path() == "C:/tools/platform-tools/adb.exe"
+    # Device settings and adb_path coexist.
+    store.save_device("SER", DeviceSettings())
+    assert store.get_adb_path() == "C:/tools/platform-tools/adb.exe"
+    store.set_adb_path("")
+    assert store.get_adb_path() == ""
+    # Invalid stored values are ignored.
+    p.write_text(json.dumps({"adb_path": 123}), encoding="utf-8")
+    assert store.get_adb_path() == ""
+    p.write_text("{bad", encoding="utf-8")
+    assert store.get_adb_path() == ""
+
+
+def test_failed_write_cleans_up_tmp_file(tmp_path: Path, monkeypatch):
+    target = tmp_path / "settings.json"
+    store = SettingsStore(target)
+    def fail_replace(self, other):
+        raise OSError("disk full")
+    monkeypatch.setattr(Path, "replace", fail_replace)
+    with pytest.raises(OSError):
+        store.save_device("X", DeviceSettings())
+    assert not target.with_name(target.name + ".tmp").exists()

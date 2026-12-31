@@ -1,7 +1,8 @@
 import subprocess
 from pathlib import Path
+import pytest
 from phonecast.adb import (
-    AdbClient, Device, Capabilities, find_adb, supports_display,
+    AdbClient, AdbError, Device, Capabilities, find_adb, supports_display,
     supports_audio_capture, supports_camera, make_scid, socket_name,
 )
 
@@ -34,6 +35,7 @@ def test_list_devices_parses():
     adb = AdbClient(Path("adb.exe"), runner=run)
     devices = adb.list_devices()
     assert devices == [Device("R5CT123", "device", "14T Pro"), Device("ABC", "unauthorized", "")]
+    assert run.calls[0][1:] == ["devices", "-l"]
 
 def test_get_sdk():
     run = fake_runner(["36\n"])
@@ -64,3 +66,48 @@ def test_reverse_commands():
     adb.remove_reverse("SER", "scrcpy_00001a2b")
     assert run.calls[0] == ["C:\\fake\\adb.exe", "-s", "SER", "reverse", "localabstract:scrcpy_00001a2b", "tcp:5555"]
     assert run.calls[1] == ["C:\\fake\\adb.exe", "-s", "SER", "reverse", "--remove", "localabstract:scrcpy_00001a2b"]
+
+
+def test_start_server_argv():
+    calls = []
+    def fake_popen(argv, **kwargs):
+        calls.append((argv, kwargs))
+        return object()
+    adb = AdbClient(Path("C:/fake/adb.exe"), popen=fake_popen)
+    adb.start_server("SER", "/data/local/tmp/s.jar", "5.2", ["video=true", "audio=false"])
+    argv, kwargs = calls[0]
+    assert argv == [
+        "C:\\fake\\adb.exe", "-s", "SER", "shell",
+        "CLASSPATH=/data/local/tmp/s.jar", "app_process", "/",
+        "com.genymobile.scrcpy.Server", "5.2", "video=true", "audio=false",
+    ]
+    assert kwargs["stdout"] == subprocess.PIPE
+    assert kwargs["stderr"] == subprocess.STDOUT
+
+
+def test_run_raises_adb_error_with_stderr():
+    def failing(args, timeout=15.0):
+        return subprocess.CompletedProcess(args, 1, stdout="", stderr="device offline\n")
+    adb = AdbClient(Path("C:/fake/adb.exe"), runner=failing)
+    with pytest.raises(AdbError, match="device offline"):
+        adb.list_devices()
+
+
+def test_find_adb_configured_env_and_fallback(tmp_path: Path, monkeypatch):
+    for name in ("ADB", "ANDROID_HOME", "ANDROID_SDK_ROOT", "LOCALAPPDATA", "PATH"):
+        monkeypatch.delenv(name, raising=False)
+    adb = tmp_path / "platform-tools" / "adb.exe"
+    adb.parent.mkdir(parents=True)
+    adb.write_bytes(b"")
+
+    # Configured path wins.
+    assert find_adb(adb) == adb
+    # Configured missing path falls through to ADB env var.
+    monkeypatch.setenv("ADB", str(adb))
+    assert find_adb(tmp_path / "missing.exe") == adb
+    monkeypatch.delenv("ADB")
+    # ANDROID_HOME fallback.
+    monkeypatch.setenv("ANDROID_HOME", str(tmp_path))
+    assert find_adb() == adb
+    monkeypatch.delenv("ANDROID_HOME")
+    assert find_adb() is None

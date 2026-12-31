@@ -104,7 +104,7 @@ class AdbClient:
         return result
 
     def list_devices(self) -> list[Device]:
-        result = self._run(["devices"])
+        result = self._run(["devices", "-l"])
         devices: list[Device] = []
         started = False
         for line in result.stdout.splitlines():

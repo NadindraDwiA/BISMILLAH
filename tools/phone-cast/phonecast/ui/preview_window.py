@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from PySide6.QtCore import Qt, Signal
 from PySide6.QtGui import QCloseEvent, QImage, QPaintEvent, QPainter, QTransform
-from PySide6.QtWidgets import QWidget
+from PySide6.QtWidgets import QApplication, QWidget
 
 from phonecast.video import VideoFrame
 
@@ -59,6 +59,38 @@ class PreviewWindow(QWidget):
             self._image = source
         self.update()
 
+    def _available_limits(self) -> tuple[int, int]:
+        screen = self.screen() or QApplication.primaryScreen()
+        if screen is None:
+            return (0, 0)
+        geometry = screen.availableGeometry()
+        if geometry.width() <= 0 or geometry.height() <= 0:
+            return (0, 0)
+        return (
+            max(1, int(geometry.width() * 0.85)),
+            max(1, int(geometry.height() * 0.85)),
+        )
+
+    @staticmethod
+    def _fit_size(
+        frame_width: int,
+        frame_height: int,
+        current_width: int,
+        usable_width: int = 0,
+        usable_height: int = 0,
+    ) -> tuple[int, int]:
+        target_width = max(current_width, 320)
+        target_height = round(target_width * frame_height / frame_width)
+        if target_height < 240:
+            target_height = 240
+            target_width = round(target_height * frame_width / frame_height)
+        if usable_width > 0 and usable_height > 0:
+            scale = min(usable_width / target_width, usable_height / target_height)
+            if scale < 1.0:
+                target_width = max(1, round(target_width * scale))
+                target_height = max(1, round(target_height * scale))
+        return target_width, target_height
+
     def _fit_to_aspect(self, width: int, height: int) -> None:
         if width <= 0 or height <= 0:
             return
@@ -66,11 +98,10 @@ class PreviewWindow(QWidget):
         current_height = max(self.height(), 1)
         if abs(current_width / current_height - width / height) < 0.01:
             return
-        target_width = max(current_width, 320)
-        target_height = round(target_width * height / width)
-        if target_height < 240:
-            target_height = 240
-            target_width = round(target_height * width / height)
+        usable_width, usable_height = self._available_limits()
+        target_width, target_height = self._fit_size(
+            width, height, current_width, usable_width, usable_height
+        )
         self.resize(target_width, target_height)
 
     # ----------------------------------------------------------------- events
