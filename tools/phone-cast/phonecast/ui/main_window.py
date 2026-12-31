@@ -759,8 +759,11 @@ class MainWindow(QMainWindow):
         if camera.auto_rotation:
             if self._auto_rotation_facing != camera.facing:
                 self._auto_rotation_facing = camera.facing
-                self._auto_rotation_deg = _DEFAULT_SENSOR_ORIENTATION.get(
-                    camera.facing, 90
+                self._auto_rotation_deg = self._camera_rotation_from_sensor(
+                    _DEFAULT_SENSOR_ORIENTATION.get(camera.facing, 90),
+                    camera.facing,
+                    0,
+                    0,
                 )
             self._sync_camera_rotation_poll()
         else:
@@ -769,12 +772,33 @@ class MainWindow(QMainWindow):
         if preview is not None:
             preview.set_rotation(self._effective_camera_rotation(camera))
 
+    @staticmethod
+    def _camera_rotation_from_sensor(
+        sensor: int,
+        facing: str,
+        physical: int | None,
+        display: int | None,
+    ) -> int:
+        base = int(sensor) % 360
+        # The scrcpy front-camera stream needs an extra 180° relative to the
+        # reported sensor orientation to appear upright.
+        if facing == "front":
+            base = (base + 180) % 360
+        if physical is not None:
+            return (base + int(physical)) % 360
+        return (base - int(display or 0)) % 360
+
     def _effective_camera_rotation(self, camera: CameraSettings) -> int:
         if not camera.auto_rotation:
             return int(camera.rotation) % 360
         if self._auto_rotation_facing == camera.facing:
             return int(self._auto_rotation_deg) % 360
-        return _DEFAULT_SENSOR_ORIENTATION.get(camera.facing, 90)
+        return self._camera_rotation_from_sensor(
+            _DEFAULT_SENSOR_ORIENTATION.get(camera.facing, 90),
+            camera.facing,
+            0,
+            0,
+        )
 
     def _sync_camera_rotation_poll(self) -> None:
         if self._closing:
@@ -839,17 +863,17 @@ class MainWindow(QMainWindow):
                     physical = getter(serial)
                 except Exception:
                     physical = None
-            if physical is not None:
-                rotation = (int(sensor) + int(physical)) % 360
-            else:
-                display: int | None = None
+            display: int | None = None
+            if physical is None:
                 getter = getattr(self._adb, "display_rotation_deg", None)
                 if callable(getter):
                     try:
                         display = getter(serial)
                     except Exception:
                         display = None
-                rotation = (int(sensor) - int(display or 0)) % 360
+            rotation = self._camera_rotation_from_sensor(
+                int(sensor), facing, physical, display
+            )
             try:
                 self.camera_rotation_tick.emit(generation, rotation)
             except RuntimeError:

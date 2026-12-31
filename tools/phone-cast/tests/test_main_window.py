@@ -279,6 +279,21 @@ def test_device_switch_gating_and_settings_reload(tmp_path):
         h.close()
 
 
+def test_camera_rotation_formula_back_and_front():
+    from phonecast.ui.main_window import MainWindow
+
+    calc = MainWindow._camera_rotation_from_sensor
+    # Back camera sensor 90, front sensor 270 (both need 90 when upright).
+    assert calc(90, "back", 0, 0) == 90
+    assert calc(270, "front", 0, 0) == 90
+    assert calc(90, "back", 270, 0) == 0
+    assert calc(90, "back", 90, 0) == 180
+    assert calc(270, "front", 270, 0) == 0
+    # Fallback to display rotation when accelerometer is unavailable.
+    assert calc(90, "back", None, 90) == 0
+    assert calc(270, "front", None, 90) == 0
+
+
 def test_camera_auto_rotation_follows_device_orientation(tmp_path, monkeypatch):
     _get_app()
     import phonecast.ui.main_window as mw
@@ -332,13 +347,14 @@ def test_camera_auto_rotation_follows_device_orientation(tmp_path, monkeypatch):
         adb.physical_rotation = 0
         adb.display_rotation = 0
 
-        # Front camera sensor 270 with tilt 0 -> rotate 270.
+        # Front camera (sensor 270) needs the extra 180° correction for the
+        # scrcpy front stream, so tilt 0 -> rotate 90.
         front_index = h.window.camera_facing_combo.findData("front")
         h.window.camera_facing_combo.setCurrentIndex(front_index)
         assert _pump_until(lambda: len(h.sessions_for(SourceKind.CAMERA)) == 2)
         assert _pump_until(
             lambda: SourceKind.CAMERA in h.window._previews
-            and h.window._previews[SourceKind.CAMERA]._rotation == 270,
+            and h.window._previews[SourceKind.CAMERA]._rotation == 90,
             2.0,
         )
 
