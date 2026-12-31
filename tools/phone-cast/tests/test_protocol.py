@@ -15,6 +15,16 @@ def test_read_codec_id():
     assert read_codec_id(io.BytesIO(b"h264")) == "h264"
     assert read_codec_id(io.BytesIO(b"opus")) == "opus"
 
+def test_read_codec_id_accepts_scrcpy_nul_padded_ids():
+    # scrcpy encodes 3-letter codec ids in the low 24 bits of a BE u32.
+    assert read_codec_id(io.BytesIO(b"\x00aac")) == "aac"
+    assert read_codec_id(io.BytesIO(b"\x00av1")) == "av1"
+    assert read_codec_id(io.BytesIO(b"\x00vp8")) == "vp8"
+    assert read_codec_id(io.BytesIO(b"\x00vp9")) == "vp9"
+    assert read_codec_id(io.BytesIO(b"\x00raw")) == "raw"
+    assert read_codec_id(io.BytesIO(b"flac")) == "flac"
+    assert read_codec_id(io.BytesIO(b"h265")) == "h265"
+
 def test_read_codec_id_disabled_and_error():
     with pytest.raises(StreamDisabledError) as e:
         read_codec_id(io.BytesIO(b"\x00\x00\x00\x00"))

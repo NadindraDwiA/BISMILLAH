@@ -49,3 +49,35 @@ def test_audio_decoder_forwards_pcm_and_config():
     dec.set_config(MediaPacket(0, False, True, b"OpusHead"))
     dec.decode(MediaPacket(48, False, False, b"pkt"))
     assert out == [b"\x01\x00\x02\x00"]
+
+def test_real_aac_stream_with_config_decodes_to_non_silent_pcm():
+    import av
+
+    enc = av.CodecContext.create("aac", "w")
+    enc.sample_rate = 48000
+    enc.layout = "stereo"
+    enc.format = "fltp"
+    enc.bit_rate = 128000
+    enc.open()
+    packets = []
+    for i in range(4):
+        t = (np.arange(1024) + i * 1024) / 48000.0
+        sig = (0.4 * np.sin(2 * np.pi * 440 * t)).astype(np.float32)
+        arr = np.ascontiguousarray(np.stack([sig, sig], axis=0))
+        frame = av.AudioFrame.from_ndarray(arr, format="fltp", layout="stereo")
+        frame.sample_rate = 48000
+        frame.pts = i * 1024
+        packets.extend(enc.encode(frame))
+    packets.extend(enc.encode())
+    assert enc.extradata
+
+    out = []
+    dec = AudioDecoder(out.append, codec_name="aac")
+    dec.set_config(bytes(enc.extradata))
+    for p in packets:
+        dec.decode(MediaPacket(p.pts or 0, False, False, bytes(p)))
+
+    pcm = b"".join(out)
+    assert len(pcm) > 0 and len(pcm) % 4 == 0
+    samples = np.frombuffer(pcm, dtype="<i2")
+    assert int(np.abs(samples.astype(np.int32)).max()) > 0

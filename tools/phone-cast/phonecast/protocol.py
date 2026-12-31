@@ -15,6 +15,20 @@ _PACKET_PTS_MASK = (1 << 61) - 1
 
 KNOWN_CODECS = frozenset({"h264", "h265", "av1", "vp8", "vp9", "opus", "aac", "flac", "raw"})
 
+# scrcpy sends the codec id as a big-endian u32: 4 ASCII chars, or 3 chars
+# right-aligned with a leading NUL for av1/vp8/vp9/aac/raw (e.g. 0x00616163).
+CODEC_ID_NAMES: dict[int, str] = {
+    0x68323634: "h264",
+    0x68323635: "h265",
+    0x00617631: "av1",
+    0x00767038: "vp8",
+    0x00767039: "vp9",
+    0x6F707573: "opus",
+    0x00616163: "aac",
+    0x666C6163: "flac",
+    0x00726177: "raw",
+}
+
 _HEADER_SIZE = 12
 
 
@@ -71,12 +85,9 @@ def read_codec_id(stream: BinaryIO) -> str:
         raise StreamDisabledError(True)
     if value == 1:
         raise StreamDisabledError(False)
-    try:
-        codec = raw.decode("ascii")
-    except UnicodeDecodeError as exc:
-        raise ProtocolError("invalid codec id") from exc
-    if codec not in KNOWN_CODECS:
-        raise ProtocolError(f"unknown codec id: {codec!r}")
+    codec = CODEC_ID_NAMES.get(value)
+    if codec is None:
+        raise ProtocolError(f"unknown codec id: {raw!r}")
     return codec
 
 
