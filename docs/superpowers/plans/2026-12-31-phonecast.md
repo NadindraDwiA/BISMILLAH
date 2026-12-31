@@ -493,7 +493,7 @@ git commit -m "feat(phonecast): build scrcpy server arguments for screen and cam
 - Test: `tools/phone-cast/tests/test_audio.py`
 
 **Interfaces:**
-- Produces: `VideoFrame(width, height, rgb: bytes)`; `VideoDecoder(on_frame, codec_factory=None)` with `reset(session: SessionInfo)`, `feed(packet: MediaPacket)`; `PcmRingBuffer(max_bytes=96000)` with `append(data)`, `read(max_bytes) -> bytes`, `clear()`, `available`; `AudioDecoder(on_pcm, codec_factory=None, resampler_factory=None)` with `set_config(data: bytes)`, `decode(packet: MediaPacket)`.
+- Produces: `VideoFrame(width, height, rgb: bytes)`; `VideoDecoder(on_frame, codec_factory=None)` with `reset(session: SessionInfo)`, `feed(packet: MediaPacket)`; `PcmRingBuffer(max_bytes=96000)` with `append(data)`, `read(max_bytes) -> bytes`, `clear()`, `available`; `AudioDecoder(on_pcm, codec_name="opus", codec_factory=None, resampler_factory=None)` with `set_config(data: bytes)`, `decode(packet: MediaPacket)`.
 - `codec_factory(codec_name) -> codec` default: `av.CodecContext.create(codec_name, "r")`; `resampler_factory() -> av.AudioResampler` default `av.AudioResampler(format="s16", layout="stereo", rate=48000)`. Codec objects expose `.decode(av.Packet)`; tests use fakes returning frames exposing `to_ndarray(...)` (video: shape H×W×3 rgb24; audio: int16 numpy array).
 
 - [ ] **Step 1: Write failing video tests** in `tests/test_video.py`
