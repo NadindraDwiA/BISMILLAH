@@ -493,7 +493,7 @@ git commit -m "feat(phonecast): build scrcpy server arguments for screen and cam
 - Test: `tools/phone-cast/tests/test_audio.py`
 
 **Interfaces:**
-- Produces: `VideoFrame(width, height, rgb: bytes)`; `VideoDecoder(on_frame, codec_factory=None)` with `reset(session: SessionInfo)`, `feed(packet: MediaPacket)`; `PcmRingBuffer(max_bytes=96000)` with `append(data)`, `read(max_bytes) -> bytes`, `clear()`, `available`; `AudioDecoder(on_pcm, codec_name="opus", codec_factory=None, resampler_factory=None)` with `set_config(data: bytes)`, `decode(packet: MediaPacket)`.
+- Produces: `VideoFrame(width, height, rgb: bytes)`; `VideoDecoder(on_frame, codec_factory=None)` with `reset(session: SessionInfo)`, `feed(packet: MediaPacket)`; `PcmRingBuffer(max_bytes=96000)` with `append(data)`, `read(max_bytes) -> bytes`, `clear()`, `available`; `AudioDecoder(on_pcm, codec_name="opus", codec_factory=None, resampler_factory=None)` with `set_config(data: bytes | MediaPacket)`, `decode(packet: MediaPacket)`.
 - `codec_factory(codec_name) -> codec` default: `av.CodecContext.create(codec_name, "r")`; `resampler_factory() -> av.AudioResampler` default `av.AudioResampler(format="s16", layout="stereo", rate=48000)`. Codec objects expose `.decode(av.Packet)`; tests use fakes returning frames exposing `to_ndarray(...)` (video: shape H×W×3 rgb24; audio: int16 numpy array).
 
 - [ ] **Step 1: Write failing video tests** in `tests/test_video.py`
@@ -573,13 +573,13 @@ def test_ring_buffer_overflow_drops_oldest_whole_frames():
     buf.append(b"AAAA"); buf.append(b"BBBB")
     buf.append(b"CCCC"); buf.append(b"DDDD")  # 16 > 12 -> drop AAAA
     assert buf.available == 12
-    assert buf.read(100) == b"BBBCCCCDDDD"
+    assert buf.read(100) == b"BBBBCCCCDDDD"
 
 def test_ring_buffer_unaligned_append_drops_to_frame_boundary():
     buf = PcmRingBuffer(max_bytes=10)
     buf.append(b"123456")  # 6 ok
     buf.append(b"789012")  # 12 > 10 -> drop 4 bytes -> 8 bytes remain
-    assert buf.available == 8 and buf.read(100) == b"34567890"
+    assert buf.available == 8 and buf.read(100) == b"56789012"
 
 def test_ring_buffer_clear():
     buf = PcmRingBuffer(max_bytes=8); buf.append(b"abcd"); buf.clear()
@@ -615,7 +615,7 @@ def test_audio_decoder_forwards_pcm_and_config():
 Run: `.venv\Scripts\python -m pytest tests/test_audio.py -v` → FAIL.
 Implementation:
 - `PcmRingBuffer`: `bytearray` storage; `FRAME_BYTES = 4` (s16 stereo). `append`: extend; if len > max_bytes, compute drop = len - max_bytes rounded **up** to a multiple of 4 so remainder length ≤ max_bytes and stays frame-aligned, delete from front. `read(max_bytes)`: take up to `max_bytes` (multiple of 4 if caller passes unaligned? simply min(len, max(0, max_bytes)) and return bytes, delete from front). `available` property returns len.
-- `AudioDecoder(on_pcm, codec_factory=None, resampler_factory=None)`: `set_config(data)` stores extradata and creates codec via factory (`av.CodecContext.create(codec_name, "r")` default, `codec_name` passed to AudioDecoder constructor as first arg after on_pcm? NO — keep constructor `AudioDecoder(on_pcm, codec_name="opus", codec_factory=None, resampler_factory=None)`; callers pass `"opus"` or `"aac"`). Try setting `codec.extradata = data` (AttributeError ignored). `decode(packet)`: lazily create codec if missing; create `av.Packet(packet.data)`; `packet.pts = packet.pts`; decode frames (catch `BlockingIOError`); for each frame call `self._resampler.resample(frame)` (`resampler_factory` default `av.AudioResampler(format="s16", layout="stereo", rate=48000)`), convert each output frame with `to_ndarray().astype("<i2").tobytes()` and pass to `on_pcm`.
+- `AudioDecoder(on_pcm, codec_name="opus", codec_factory=None, resampler_factory=None)`: `set_config(data)` accepts raw extradata `bytes` or a config `MediaPacket` (uses `.data`), stores extradata and creates codec via factory (`av.CodecContext.create(codec_name, "r")` default; callers pass `codec_name` `"opus"` or `"aac"`). Try setting `codec.extradata = data` (AttributeError ignored). `decode(packet)`: lazily create codec if missing; create `av.Packet(packet.data)`; set packet PTS; decode frames (catch `BlockingIOError`); for each frame call `self._resampler.resample(frame)` (`resampler_factory` default `av.AudioResampler(format="s16", layout="stereo", rate=48000)`), convert each output frame with `to_ndarray().astype("<i2").tobytes()` and pass to `on_pcm`.
 
 - [ ] **Step 7: Run audio tests to verify pass**
 
