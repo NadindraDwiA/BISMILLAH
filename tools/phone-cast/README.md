@@ -114,6 +114,16 @@ tanpa audio.
 - Saat **Audio internal** aktif, suara hanya keluar di PC; speaker HP menjadi
   senyap selama capture (perilaku `audio_source=output` / REMOTE_SUBMIX yang
   memang diinginkan untuk streaming).
+- **Bluetooth A2DP**: jika HP sedang terhubung ke headset/speaker Bluetooth,
+  audio media diarahkan ke Bluetooth sehingga tangkapan `audio_source=output`
+  (REMOTE_SUBMIX) bisa senyap. Putuskan koneksi Bluetooth (atau alihkan output
+  ke speaker HP) sebelum memulai Layar. Teramati di Xiaomi 14T Pro / HyperOS 3.
+- Encoder layar mengirim frame saat isi layar berubah; layar yang benar-benar
+  statis bisa menghasilkan fps rendah (normal). Video/animasi mencapai
+  ~53–60 fps pada 1080p60.
+- Saat sesi **Kamera** berjalan bersamaan dengan Layar, keduanya memakai
+  encoder terpisah di HP; pada Xiaomi 14T Pro keduanya berjalan stabil
+  (Layar ~52 fps, Kamera ~30 fps).
 - Layar HP tetap menyala selama sesi layar berjalan (`stay_awake=true`); HP
   menjadi lebih hangat / baterai lebih cepat habis saat streaming lama.
 - Konten dengan `FLAG_SECURE` (mis. aplikasi banking, DRM/Netflix) tampil
@@ -146,10 +156,43 @@ tanpa audio.
 | Status `offline` | Cabut-colok kabel atau `adb kill-server` lalu klik **Muat ulang**. |
 | Window Capture hitam | Pastikan **Client Area** aktif dan ganti **Capture Method** (Windows 10 1903+ / BitBlt). Pastikan sumber sedang berjalan dan jendela preview tidak diminimalkan. |
 | Suara tidak terdengar / tidak tertangkap OBS | Cek volume dan perangkat output default Windows; pastikan **Audio internal** dicentang; gunakan Application Audio Capture target `python.exe`, atau Capture Audio di Window Capture, atau fallback VB-Cable; matikan Desktop Audio. |
+| Audio internal senyap padahal HP berbunyi | Jika HP terhubung ke perangkat Bluetooth A2DP, audio media diarahkan ke BT dan tidak tertangkap REMOTE_SUBMIX — putuskan Bluetooth atau alihkan output ke speaker HP. Konten DRM/FLAG_SECURE tertentu juga bisa tidak dapat ditangkap. |
 | Error Opus saat mulai audio | PhoneCast otomatis mencoba ulang sesi layar dengan `audio_codec=aac` bila encoder Opus di HP gagal. Jika masih gagal, cek pesan di label status Layar. |
 | Sesi berhenti / "Server berhenti" | Sesi gagal ditampilkan di label status sumber; klik **Coba lagi**. Pastikan hanya ada satu versi `adb` yang berjalan (tutup tool lain yang me-restart adb server). |
 | Layar HP tidak ikut mati / HP panas | Normal: `stay_awake` menjaga layar tetap menyala. Turunkan fps/resolusi atau hentikan sumber saat tidak dipakai. |
 | Kamera error saat ganti lensa/resolusi | Tutup aplikasi lain yang memakai kamera; pilih resolusi **Auto** atau lebih rendah; coba lensa lain. |
+
+## Hasil verifikasi perangkat nyata
+
+Diuji pada **Xiaomi 14T Pro (2407FPN8EG), HyperOS 3, Android 16 (SDK 36)** via
+USB, Windows 11, Python 3.14.2, PyAV 19.1.0, PySide6 6.12.1,
+`scrcpy-server` v5.2. OBS Studio 33.0.3 terpasang; verifikasi visual/OBS
+(Window Capture + audio) tetap dilakukan manual.
+
+- **Layar default** (1080p, 60 fps, 16 Mbps, audio Opus aktif): frame
+  `862x1920` (portrait, `max_size=1920`), ~53 fps saat layar beranimasi
+  (layar statis lebih rendah). PCM 48 kHz s16 stereo ±192 KB/s; non-senyap
+  saat ada audio diputar di HP (7 dtk: 418 chunk, 290 non-nol, max |sample|
+  5054, RMS 1229).
+- **Decode audio nyata**: stream Opus dan AAC sama-sama ter-decode ke PCM
+  non-senyap (Opus: 340/403 chunk non-nol, max 17871; AAC: 325/332 chunk
+  non-nol, max 16723, ±193 KB/s).
+- **Kamera** belakang & depan (1080p, 30 fps, 8 Mbps): `1920x1080`,
+  ~30 fps masing-masing.
+- **Layar + Kamera bersamaan** (10 dtk, layar beranimasi): Layar ~52,5 fps,
+  Kamera ~30 fps; audio hanya dari Layar. Proses klien (termasuk harness
+  decode) memakai ~0,80 core (≈6,7% dari 12 logical CPU mesin), peak working
+  set ~102 MB, working set ~81 MB — di bawah target RAM 300 MB; target CPU
+  ≤20% mesin terpenuhi.
+- **Cleanup**: setelah setiap sesi dihentikan, `adb reverse --list` tidak
+  berisi entri `scrcpy_` dan `adb shell ps -A` tidak menyisakan proses
+  `scrcpy`/`app_process`.
+- **Smoke test GUI**: jendela `PhoneCast` muncul, responsif, ~93 MB working
+  set, tertutup bersih tanpa error.
+- **Perbaikan dari E2E**: ID codec AAC scrcpy (`0x00616163`, byte NUL di
+  depan) sebelumnya ditolak sebagai codec tidak dikenal sehingga fallback
+  AAC gagal; kini dipetakan dengan benar dan fallback AAC terverifikasi
+  berjalan di perangkat nyata.
 
 ## Lisensi
 
